@@ -114,12 +114,15 @@ describe('treasury forecast by project (issues/368)', () => {
     }
   });
 
-  it('gives each project its state and whether it is periodified (Raiels, 2026-11-18)', async () => {
+  it('gives each project its state and its periodification per year (issues/467)', async () => {
     const body = await forecast({ by_project: '1' });
     const byId = Object.fromEntries(body.forecast_by_project.map((p) => [p.id, p]));
-    expect(byId[1]).toMatchObject({ project_state: { id: 1, name: 'Actiu' }, periodified: false });
-    // only rows of zeros: not periodified
-    expect(byId[2].periodified).toBe(false);
-    expect(byId[3].periodified).toBe(true);
+    expect(byId[1]).toMatchObject({ project_state: { id: 1, name: 'Actiu' }, periodification: {} });
+    // only rows of zeros
+    expect(byId[2].periodification).toEqual({});
+    expect(byId[3].periodification).toEqual({
+      [Y]: { incomes: 500, expenses: 0, real_incomes: 0, real_expenses: 0 },
+      [Y + 1]: { incomes: -500, expenses: 0, real_incomes: 0, real_expenses: 0 },
+    });
   });
 });
