@@ -75,6 +75,16 @@ module.exports = {
     },
     {
       method: 'GET',
+      path: '/projects/economic-report',
+      handler: 'project.findEconomicReport',
+    },
+    {
+      method: 'POST',
+      path: '/projects/planning-summary',
+      handler: 'project.planningSummary',
+    },
+    {
+      method: 'GET',
       path: '/projects/update-phases',
       handler: 'project.updatePhases',
     },
