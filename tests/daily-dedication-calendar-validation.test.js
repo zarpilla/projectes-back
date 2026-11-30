@@ -116,7 +116,7 @@ describe('activities/calendar bad params (issues/225)', () => {
     jest.doMock('@strapi/strapi', () => ({
       factories: { createCoreController: (uid, fn) => fn({ strapi: global.strapi }) },
     }));
-    const controller = load(jest.fn(async () => [{ id: 1, date: '2026-10-01', hours: 2 }]));
+    const controller = load(jest.fn(async () => [{ id: 1, date: '2026-10-01', hours: 2, project: { id: 1 } }]));
     const res = await controller.totalByDay(ctxFor({ date_gte: '2026-10-01' }));
     expect(res).toEqual([{ date: '2026-10-01', hours: 2 }]);
   });

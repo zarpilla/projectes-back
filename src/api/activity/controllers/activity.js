@@ -86,6 +86,8 @@ module.exports = createCoreController('api::activity.activity', ({ strapi }) => 
    * Saldo d'hores and Bestretes came out lower than Hores dedicades (issues/174).
    * `id` stays in the select: with a relational filter (the person) Strapi
    * adds DISTINCT, and two equal entries of one day would count once (issues/185).
+   * A day with hours without a project also says how many (`no_project_hours`,
+   * `no_project_count`): Saldo d'hores warns about them, Dedicació doesn't show them.
    */
   async totalByDay(ctx) {
     const opts = adaptQuery(ctx.query);
@@ -93,6 +95,7 @@ module.exports = createCoreController('api::activity.activity', ({ strapi }) => 
       const activities = await strapi.db.query('api::activity.activity').findMany({
         where: opts.filters || {},
         select: ['id', 'hours', 'date'],
+        populate: { project: { select: ['id'] } },
         limit: dbLimit(opts),
         offset: opts.pagination?.start,
         orderBy: opts.sort,
@@ -100,7 +103,15 @@ module.exports = createCoreController('api::activity.activity', ({ strapi }) => 
 
       return _(activities)
         .groupBy('date')
-        .map((rows, date) => ({ date, hours: _.sumBy(rows, 'hours') }))
+        .map((rows, date) => {
+          const day = { date, hours: _.sumBy(rows, 'hours') };
+          const noProject = rows.filter((a) => !a.project && Number(a.hours));
+          if (noProject.length) {
+            day.no_project_hours = _.sumBy(noProject, (a) => Number(a.hours));
+            day.no_project_count = noProject.length;
+          }
+          return day;
+        })
         .value();
     });
   },

@@ -24,7 +24,8 @@ describe('hours without a project', () => {
               return [
                 { date: '2026-03-02', hours: 6, project: { id: 1 } },
                 { date: '2026-03-02', hours: 1.25, project: null },
-                { date: '2026-03-03', hours: 5 },
+                { date: '2026-03-03', hours: 5, project: { id: 2 } },
+                { date: '2026-03-04', hours: null, project: null },
               ];
             }
             if (uid === 'api::project.project') return [{ id: 1 }];
@@ -43,9 +44,17 @@ describe('hours without a project', () => {
     const controller = require('../src/api/activity/controllers/activity')({ strapi: global.strapi });
     const days = await controller.totalByDay({ query: {} });
     expect(days).toEqual([
-      { date: '2026-03-02', hours: 7.25 },
+      // 2026-11-30: and tells those without a project apart (Saldo d'hores warns)
+      { date: '2026-03-02', hours: 7.25, no_project_hours: 1.25, no_project_count: 1 },
       { date: '2026-03-03', hours: 5 },
+      { date: '2026-03-04', hours: null },
     ]);
+  });
+
+  it('total-by-day reads only the id of the project', async () => {
+    const controller = require('../src/api/activity/controllers/activity')({ strapi: global.strapi });
+    await controller.totalByDay({ query: {} });
+    expect(activityArgs[0].populate).toEqual({ project: { select: ['id'] } });
   });
 
   // issues/185: with `select: ['hours', 'date']` and a person filter Strapi
