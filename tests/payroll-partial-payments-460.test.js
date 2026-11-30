@@ -76,7 +76,8 @@ describe('payroll lifecycle', () => {
   it('leaves a write that touches neither the payments nor the net alone', async () => {
     const data = { paid: true, paid_date: '2026-03-31' };
     await lifecycles().beforeUpdate({ params: { where: { id: 7 }, data } });
-    expect(data).toEqual({ paid: true, paid_date: '2026-03-31' });
+    // the net date follows «Pagament» (issues/466)
+    expect(data).toEqual({ paid: true, paid_date: '2026-03-31', net_date: '2026-03-31' });
   });
 });
 

@@ -213,6 +213,8 @@ async function importSeedPermissions() {
       'payExpense',
       'payIncome',
       'findWithEconomicDetail',
+      'findEconomicReport',
+      'planningSummary',
       'findChildren',
       'calculateProject2',
       'findOneExtended',

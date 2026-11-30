@@ -38,11 +38,23 @@ const { queryTables } = require('../../../services/query-tables');
 const { COLUMNS: PROJECT_TOTALS_COLUMNS } = require('../../project/services/project-totals');
 const { FILTER_RELATIONS, filterProjects, parseIdList, namedRef, forecastProjectOption } = require('../services/project-filter');
 
-// A project with a periodification that holds an amount: what it gives or
-// takes from each year is spread by hand, not by the dates of its lines.
+// What a project's periodification gives to or takes from each year, planned
+// and real: { year: { incomes, expenses, real_incomes, real_expenses } }, only
+// the years with an amount (Previsió econòmica › Resum periodificacions, issues/467).
 const PERIODIFICATION_AMOUNTS = ['incomes', 'expenses', 'real_incomes', 'real_expenses'];
-const isPeriodified = (p) =>
-  (p.periodification || []).some((pp) => PERIODIFICATION_AMOUNTS.some((k) => Number(pp && pp[k]) || 0));
+const periodificationByYear = (p) => {
+  const byYear = {};
+  for (const pp of p.periodification || []) {
+    if (!pp || !pp.year) continue;
+    for (const k of PERIODIFICATION_AMOUNTS) {
+      const amount = Number(pp[k]) || 0;
+      if (!amount) continue;
+      const y = byYear[String(pp.year)] || (byYear[String(pp.year)] = { incomes: 0, expenses: 0, real_incomes: 0, real_expenses: 0 });
+      y[k] += amount;
+    }
+  }
+  return byYear;
+};
 const { payrollNetBankAccountName } = require('../services/payroll-bank');
 const { groupPayrollRows } = require('../services/payroll-groups');
 const { irpfSummary, irpfMovement, quarterPaymentDate } = require('../services/irpf-summary');
@@ -395,9 +407,8 @@ module.exports = createCoreController('api::treasury.treasury', ({ strapi }) => 
           name: p.name,
           project_type: namedRef(p.project_type),
           project_scope: namedRef(p.project_scope),
-          // grouped by state, the periodified ones apart (Raiels, 2026-11-18)
           project_state: namedRef(p.project_state),
-          periodified: isPeriodified(p),
+          periodification: periodificationByYear(p),
           years: buildEstimatedForecastByYear([p], deductibleVatPctByYear, fallback_deductible_vat_pct, periodification),
         }))
       : undefined;

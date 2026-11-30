@@ -16,6 +16,8 @@ const { getDailyDedications, getFestives } = require('../../../services/calendar
 const { getMe } = require('../../../services/me-settings');
 const { fiscalYearStartMonth, fiscalYearOf } = require('../../../services/fiscal-year');
 const { documentsOfProject, mergeDocuments, refreshLineWarnings } = require('../../../services/refresh-line-warnings');
+const { planningSummary } = require('../services/planning-summary');
+const { reportRows, payrollsByYear } = require('../services/economic-report');
 const { loadActivitiesByProjectMonth } = require('../services/economic-detail-activities');
 const { getReadCache } = require('../../../services/read-cache');
 const { queryTables } = require('../../../services/query-tables');
@@ -1107,6 +1109,53 @@ module.exports = createCoreController('api::project.project', ({ strapi }) => ({
       response.push({ ...r });
     }
     return response;
+  },
+
+  /**
+   * GET /projects/economic-report — Informes › Informe econòmic (issues/465):
+   * the economic-detail rows added up, the projects they belong to (no
+   * trashed ones, as Previsió econòmica) and the payrolls' cost per year.
+   */
+  async findEconomicReport() {
+    const ref = { select: ['id', 'name'] };
+    const [{ rows }, all, payrolls] = await Promise.all([
+      economicDetailRows(),
+      strapi.db.query('api::project.project').findMany({
+        select: ['id', 'name', 'is_mother', 'trashed'],
+        populate: { project_state: ref, project_type: ref, project_scope: ref, project_likelihood: ref },
+      }),
+      strapi.db.query('api::payroll.payroll').findMany({
+        select: ['id', 'net_base', 'irpf_base', 'ss_base', 'other_base'],
+        populate: { year: { select: ['id', 'year'] } },
+      }),
+    ]);
+    const named = (r) => (r && r.id ? { id: r.id, name: r.name } : null);
+    const projects = all
+      .filter((p) => !p.is_mother && p.trashed !== true)
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        project_state: named(p.project_state),
+        project_type: named(p.project_type),
+        project_scope: named(p.project_scope),
+        project_likelihood: named(p.project_likelihood),
+      }));
+    return {
+      projects,
+      rows: reportRows(rows, new Set(projects.map((p) => p.id))),
+      payrolls_by_year: payrollsByYear(payrolls),
+    };
+  },
+
+  /**
+   * POST /projects/planning-summary { rows } — the table under the planning
+   * Gantt (issues/464): hours and cost per person and year of the rows in the
+   * form, saved or not. Writes nothing.
+   */
+  async planningSummary(ctx) {
+    const [dailyDedications, festives, me] = await Promise.all([getDailyDedications(), getFestives(), getMe()]);
+    const body = ctx.request.body || {};
+    return { rows: await planningSummary(body.rows, dailyDedications, festives, fiscalYearStartMonth(me)) };
   },
 
   // Read-only diagnostic: compares the persisted total_* columns on `project`
