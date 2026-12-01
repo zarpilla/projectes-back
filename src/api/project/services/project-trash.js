@@ -60,4 +60,4 @@ async function trashError(id) {
   );
 }
 
-module.exports = { BLOCKERS, trashBlockers, trashError };
+module.exports = { BLOCKERS, trashBlockers, joinLabels, trashError };

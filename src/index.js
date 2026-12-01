@@ -6,6 +6,7 @@ const { freezeSsoTenant } = require('./services/sso-tenant');
 const { registerRolePermissionsInvalidation, clearRolePermissionsCache } = require('./services/role-permissions-cache');
 const { registerLogosCacheInvalidation } = require('./services/logos-cache');
 const { registerUserDeleteGuard } = require('./services/user-delete-guard');
+const { registerProjectDeleteGuard } = require('./services/project-delete-guard');
 const { seedNewDatabase } = require('./services/seed-new-database');
 const { recalcZeroDocumentTotals } = require('./services/recalc-zero-document-totals');
 const { ensureOrderInvoiceUniqueIndex } = require('./services/ensure-order-invoice-unique-index');
@@ -107,6 +108,8 @@ module.exports = {
     registerLogosCacheInvalidation();
     // users with hours, payrolls or work periods can't be deleted (issues/050)
     registerUserDeleteGuard();
+    // projects with documents or hours can't be deleted for good (resilience, 2026-11-30)
+    registerProjectDeleteGuard();
     // the orders' writes behind the document service go in their history (issues/119)
     registerOrderRowWrites();
     // VeriFactu and FACe statuses go in the emitted invoice's history (issues/161)
