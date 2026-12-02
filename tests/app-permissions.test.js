@@ -197,7 +197,6 @@ describe('app permissions (issues/099)', () => {
       'api::activity.activity.find',
       'api::order.order.delete',
       'api::order.order.invoice',
-      'api::order.order.infoAll',
       'api::incidence.incidence.infoAll',
       'api::contact.contact.delete',
       'api::contact.contact.unify',
@@ -1351,5 +1350,51 @@ describe('a member does not clear the owner of her order (issues/377)', () => {
     setup({ permissions: { [ME]: ['orders'] }, orders: { 1: { id: 1, status: 'pending', ...ORDER(ME, MY_CONTACT) } }, contacts: { [MY_CONTACT]: { id: MY_CONTACT, users_permissions_user: { id: ME }, owner: null } } });
     const ctx = await expectAllowed('api::order.order.update', { method: 'PUT', numericId: 1, body: { data: { owner: null, comments: 'x' } } });
     expect(ctx.request.body.data).not.toHaveProperty('owner');
+  });
+});
+
+// issues/471: «Informe de comandes» with a «Sòcia» filter. The office picks any
+// member (`owner.id`); a member opens the report too, locked to her own orders:
+// asking for another member's id, or for none, still answers only hers.
+describe('orders report for members (issues/471)', () => {
+  const ROWS = () => [{ id: 1, count: 1, owner: 'Jo', contact: 'Botiga', price: 12.5, route: 'R1' }];
+
+  it.each([[['orders']], [['orders', 'orders_delivery']]])('%j: infoAll narrowed to her own orders', async (permissions) => {
+    setup({ permissions: { [ME]: permissions } });
+    const ctx = await expectAllowed('api::order.order.infoAll', { query: { _limit: '-1', year: '2026', 'owner.id': String(OTHER) } });
+    expect(ctx.query._where._and[0]).toEqual({ 'owner.id': ME });
+    const { adaptQuery } = require('../src/services/query-adapter');
+    const { _limit, year: _year, ...rest } = ctx.query;
+    expect(JSON.stringify(adaptQuery(rest).filters)).toContain(`{"owner":{"id":${ME}}}`);
+  });
+
+  it('keeps the price of her rows (the stats rows name the owner, not her id)', async () => {
+    setup({ permissions: { [ME]: ['orders'] } });
+    const ctx = makeCtx({ handler: 'api::order.order.infoAll', query: { _limit: '-1' } });
+    await run(ctx, ROWS());
+    expect(ctx.body).toEqual(ROWS());
+  });
+
+  it('the office is not narrowed and picks any member', async () => {
+    setup({ permissions: { [ME]: ['orders_admin'] } });
+    const ctx = await expectAllowed('api::order.order.infoAll', { query: { _limit: '-1', 'owner.id': String(OTHER) } });
+    expect(ctx.query).toEqual({ _limit: '-1', 'owner.id': String(OTHER) });
+  });
+
+  it('a driver without orders is still refused', async () => {
+    setup({ permissions: { [ME]: ['orders_delivery'] } });
+    await expectRefused('api::order.order.infoAll');
+  });
+
+  it('a member saves her own views of the report', async () => {
+    setup({ permissions: { [ME]: ['orders'] } });
+    await expectAllowed('api::pivot-table-view.pivot-table-view.create', {
+      method: 'POST',
+      body: { data: { identifier: 'orders-pivot' } },
+    });
+    await expectRefused('api::pivot-table-view.pivot-table-view.create', {
+      method: 'POST',
+      body: { data: { identifier: 'incidences-pivot' } },
+    });
   });
 });
