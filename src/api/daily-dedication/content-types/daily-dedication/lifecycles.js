@@ -11,6 +11,7 @@ const { relationId } = require('../../../../services/relation-input');
 const { rederiveUser } = require('../../../../services/estimated-hours-pricing');
 const { deriveCostByHour } = require('../../../../services/dedication-cost');
 const { fillFullTime } = require('../../../../services/full-time-hours');
+const { fillPayments } = require('../../../../services/payments');
 // A plain Error from a lifecycle surfaces as a bare 500 'Internal Server Error',
 // so the rule that rejected the write never reaches the user. ApplicationError
 // answers 400 with the message, which the views already display.
@@ -42,6 +43,7 @@ module.exports = {
     const data = event.params.data;
     refuseInvalid(data);
     await fillFullTime(data, true);
+    await fillPayments(data, true);
     const dedications = await strapi.db
       .query('api::daily-dedication.daily-dedication')
       .findMany({ where: { users_permissions_user: relationId(data.users_permissions_user) } });

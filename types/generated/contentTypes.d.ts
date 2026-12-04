@@ -803,6 +803,14 @@ export interface ApiDailyDedicationDailyDedication extends Struct.CollectionType
     localizations: Schema.Attribute.Relation<'oneToMany', 'api::daily-dedication.daily-dedication'> &
       Schema.Attribute.Private;
     monthly_salary: Schema.Attribute.Decimal;
+    payments: Schema.Attribute.Integer &
+      Schema.Attribute.SetMinMax<
+        {
+          max: 14;
+          min: 12;
+        },
+        number
+      >;
     pct_irpf: Schema.Attribute.Decimal;
     pct_other: Schema.Attribute.Decimal;
     pct_quota: Schema.Attribute.Decimal;
@@ -1940,6 +1948,7 @@ export interface ApiPayrollPayroll extends Struct.CollectionTypeSchema {
     createdAt: Schema.Attribute.DateTime;
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> & Schema.Attribute.Private;
     emitted: Schema.Attribute.Date;
+    extra: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
     irpf_base: Schema.Attribute.Decimal;
     irpf_date: Schema.Attribute.Date;
     irpf_paid_date: Schema.Attribute.Date;
