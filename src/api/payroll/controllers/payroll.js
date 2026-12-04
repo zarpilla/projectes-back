@@ -12,7 +12,41 @@ const moment = require('moment');
 const { createCoreController } = require('@strapi/strapi').factories;
 const { expenseList, PAYROLL } = require('../../../services/expense-lists');
 const { adaptCtxQuery } = require('../../../services/query-adapter');
-const { monthSalary } = require('../../../services/payroll-salary');
+const { monthSalary, extraPay, salaryPeriodOn } = require('../../../services/payroll-salary');
+const { loadPaymentsSettings, periodPayments } = require('../../../services/payments');
+
+// The advance of a month (or its extra payment, issues/474) as Bestretes
+// «Crea» saves it. An extra payment carries no fixed SS quota (it's monthly).
+function payrollData({ year, m, monthId, yearId, userId, total, dedication, emitted, extra = false }) {
+  const nextMonthEnd = moment(`${year}-${m}-01`, 'YYYY-MM-DD').add(1, 'month').endOf('month').format('YYYY-MM-DD');
+  const fixedQuota = extra ? 0 : dedication.quota;
+  const payroll = {
+    month: monthId,
+    year: yearId,
+    users_permissions_user: userId,
+    extra,
+    total_base: total,
+    total: total,
+    total_irpf: 0,
+    total_vat: 0,
+    paid: false,
+    emitted,
+    net_base: 0,
+    net_date: emitted,
+    ss_base: dedication.pct_quota ? (total * dedication.pct_quota) / 100 : fixedQuota,
+    ss_date: nextMonthEnd, // mes següent vençut
+    irpf_base: dedication.pct_irpf ? (total * dedication.pct_irpf) / 100 : 0,
+    irpf_date: moment(`${year}-${m}-01`, 'YYYY-MM-DD').endOf('quarter').add(20, 'day').format('YYYY-MM-DD'),
+    other_base: dedication.pct_other ? (total * dedication.pct_other) / 100 : 0,
+    other_date: nextMonthEnd,
+  };
+  payroll.net_base = parseFloat(payroll.total) - parseFloat(payroll.irpf_base) - parseFloat(payroll.other_base);
+  payroll.total = parseFloat(payroll.total) + parseFloat(payroll.ss_base || 0);
+  return payroll;
+}
+
+// a monthly advance (not an extra payment; rows saved before have no flag)
+const isMonthly = (p) => !p.extra;
 
 // A relation field may come back as a populated object { id }, a raw id, or null.
 // Normalize to a comparable string.
@@ -57,6 +91,8 @@ module.exports = createCoreController('api::payroll.payroll', ({ strapi }) => ({
     });
 
     const userPayrollsInfo = [];
+    // the extra payments of 14-payment periods (issues/474)
+    const { months: extraMonths } = await loadPaymentsSettings();
 
     for (const user of users) {
       // a hidden (Ocult) or blocked person is not in Persones: no advances
@@ -107,7 +143,7 @@ module.exports = createCoreController('api::payroll.payroll', ({ strapi }) => ({
           const monthId = String(month.id);
 
           const payrollExist = userPayrolls.find(
-            (up) => idOf(up.year) === yearId && idOf(up.month) === monthId,
+            (up) => isMonthly(up) && idOf(up.year) === yearId && idOf(up.month) === monthId,
           );
 
           if (!payrollExist) {
@@ -117,6 +153,7 @@ module.exports = createCoreController('api::payroll.payroll', ({ strapi }) => ({
                 users_permissions_user: user.id,
                 year: y.id,
                 month: month.id,
+                $or: [{ extra: false }, { extra: { $null: true } }],
               },
             });
             if (justCreated) {
@@ -131,38 +168,7 @@ module.exports = createCoreController('api::payroll.payroll', ({ strapi }) => ({
             // issues/290). Rounded to cents as the front posts it.
             const total = Number(monthSalary(year, m, dedications, festives).toFixed(2));
 
-            const payroll = {
-              month: month.id,
-              year: y.id,
-              users_permissions_user: user.id,
-              total_base: total,
-              total: total,
-              total_irpf: 0,
-              total_vat: 0,
-              paid: false,
-              emitted,
-              net_base: 0,
-              net_date: emitted,
-              ss_base: dedication.pct_quota ? (total * dedication.pct_quota) / 100 : dedication.quota,
-              ss_date: moment(`${year}-${m}-01`, 'YYYY-MM-DD')
-                .add(1, 'month')
-                .endOf('month')
-                .format('YYYY-MM-DD'), // mes següent vençut
-              irpf_base: dedication.pct_irpf ? (total * dedication.pct_irpf) / 100 : 0,
-              irpf_date: moment(`${year}-${m}-01`, 'YYYY-MM-DD')
-                .endOf('quarter')
-                .add(20, 'day')
-                .format('YYYY-MM-DD'),
-              other_base: dedication.pct_other ? (total * dedication.pct_other) / 100 : 0,
-              other_date: moment(`${year}-${m}-01`, 'YYYY-MM-DD')
-                .add(1, 'month')
-                .endOf('month')
-                .format('YYYY-MM-DD'),
-            };
-
-            payroll.net_base =
-              parseFloat(payroll.total) - parseFloat(payroll.irpf_base) - parseFloat(payroll.other_base);
-            payroll.total = parseFloat(payroll.total) + parseFloat(payroll.ss_base || 0);
+            const payroll = payrollData({ year, m, monthId: month.id, yearId: y.id, userId: user.id, total, dedication, emitted });
 
             const payrollDb = await strapi.db.query('api::payroll.payroll').create({
               data: { ...payroll, publishedAt: new Date() },
@@ -176,12 +182,47 @@ module.exports = createCoreController('api::payroll.payroll', ({ strapi }) => ({
           }
         }
 
+        // the extra payments: one per extra month with something accrued on
+        // 14-payment periods, besides the month's advance (issues/474)
+        const extras = { created: 0, existing: 0 };
+        if (dedications.some((d) => periodPayments(d) === 14)) {
+          const y = years.find((ye) => ye.year == year);
+          for (const m of extraMonths) {
+            const month = months.find((mo) => mo.month == m);
+            if (!month || !y) continue;
+            const total = Number(extraPay(year, m, dedications).toFixed(2));
+            if (!(total > 0)) continue;
+            const exists = userPayrolls.find(
+              (up) => up.extra && idOf(up.year) === String(y.id) && idOf(up.month) === String(month.id),
+            );
+            if (exists) {
+              extras.existing += 1;
+              continue;
+            }
+            const emitted = moment(`${year}-${m}-01`, 'YYYY-MM-DD').endOf('month').format('YYYY-MM-DD');
+            // its rates: the period of the month's end, else the last 14-payment one
+            const dedication =
+              salaryPeriodOn(emitted, dedications) ||
+              [...dedications].filter((d) => periodPayments(d) === 14).sort((a, b) => (a.to < b.to ? 1 : -1))[0];
+            const payroll = payrollData({
+              year, m, monthId: month.id, yearId: y.id, userId: user.id, total, dedication, emitted, extra: true,
+            });
+            const payrollDb = await strapi.db.query('api::payroll.payroll').create({
+              data: { ...payroll, publishedAt: new Date() },
+            });
+            userPayrolls.push(payrollDb);
+            extras.created += 1;
+          }
+        }
+
         userPayrollsInfo.push({
           user: user.id,
           username: user.username,
           created: userPayrollsCreated.length,
           existing: userPayrollsExist.length,
           skipped,
+          extraCreated: extras.created,
+          extraExisting: extras.existing,
         });
       }
     }

@@ -59,6 +59,27 @@
     "full_time_mixed": {
       "type": "boolean",
       "default": false
+    },
+    "payments_mode": {
+      "type": "enumeration",
+      "enum": [
+        "twelve",
+        "fourteen",
+        "mixed"
+      ],
+      "default": "twelve"
+    },
+    "extra_pay_month_1": {
+      "type": "integer",
+      "default": 6,
+      "min": 1,
+      "max": 12
+    },
+    "extra_pay_month_2": {
+      "type": "integer",
+      "default": 12,
+      "min": 1,
+      "max": 12
     }
   }
 }

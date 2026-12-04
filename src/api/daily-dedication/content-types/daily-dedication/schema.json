@@ -61,6 +61,11 @@
       "type": "relation",
       "relation": "manyToOne",
       "target": "api::work-schedule.work-schedule"
+    },
+    "payments": {
+      "type": "integer",
+      "min": 12,
+      "max": 14
     }
   }
 }

@@ -81,6 +81,10 @@
       "type": "relation",
       "relation": "oneToOne",
       "target": "api::bank-account.bank-account"
+    },
+    "extra": {
+      "type": "boolean",
+      "default": false
     }
   }
 }

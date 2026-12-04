@@ -288,6 +288,24 @@ export interface OptionsOptions extends Struct.ComponentSchema {
     deductible_vat_pct: Schema.Attribute.Decimal & Schema.Attribute.DefaultTo<100>;
     default_billing_mode: Schema.Attribute.Enumeration<['project', 'hours']> &
       Schema.Attribute.DefaultTo<'project'>;
+    extra_pay_month_1: Schema.Attribute.Integer &
+      Schema.Attribute.SetMinMax<
+        {
+          max: 12;
+          min: 1;
+        },
+        number
+      > &
+      Schema.Attribute.DefaultTo<6>;
+    extra_pay_month_2: Schema.Attribute.Integer &
+      Schema.Attribute.SetMinMax<
+        {
+          max: 12;
+          min: 1;
+        },
+        number
+      > &
+      Schema.Attribute.DefaultTo<12>;
     fiscal_year_start_month: Schema.Attribute.Integer &
       Schema.Attribute.SetMinMax<
         {
@@ -301,6 +319,8 @@ export interface OptionsOptions extends Struct.ComponentSchema {
     full_time_mixed: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
     grantable_fiscal_years: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
     orders: Schema.Attribute.Boolean;
+    payments_mode: Schema.Attribute.Enumeration<['twelve', 'fourteen', 'mixed']> &
+      Schema.Attribute.DefaultTo<'twelve'>;
     show_forecast: Schema.Attribute.Boolean;
     showEstimatedHoursInPhases: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
     showTasksInGantt: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<true>;

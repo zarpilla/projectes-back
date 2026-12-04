@@ -6,7 +6,8 @@
  * with the same rule as the working-day modal (ModalBoxWorkingDay.vue
  * calcCostByHour):
  *
- *   (monthly_salary + quota + pct_quota % of the salary) × 12
+ *   (monthly_salary + pct_quota % of it) × its payments a year (12, or 14
+ *   with the extra payments, issues/474) + quota × 12
  *   ÷ working hours of the year the period starts in (Anys), 1764 h if that
  *   year has none, in proportion to the period's full-time hours against the
  *   entity's default (issues/475: 7 h with the default 8 h → 7/8 of them).
@@ -22,6 +23,7 @@ const DEDICATION = 'api::daily-dedication.daily-dedication';
 const YEAR = 'api::year.year';
 const DEFAULT_WORKING_HOURS = 1764;
 const { yearHoursFor, defaultFullTime } = require('./full-time-hours');
+const { periodPayments } = require('./payments');
 
 const round2 = (v) => Math.round((Number(v) + Number.EPSILON) * 100) / 100;
 const blank = (v) => v === null || v === undefined || v === '';
@@ -44,8 +46,8 @@ function costByHourOf(dedication, workingHours, defaultHours) {
   const salary = Number(dedication.monthly_salary);
   if (!Number.isFinite(salary)) return undefined;
   const hours = yearHoursFor(Number(workingHours) > 0 ? Number(workingHours) : DEFAULT_WORKING_HOURS, dedication, defaultHours);
-  const monthly = salary + num(dedication.quota) + (num(dedication.pct_quota) * salary) / 100;
-  return round2((monthly * 12) / hours);
+  const yearly = (salary + (num(dedication.pct_quota) * salary) / 100) * periodPayments(dedication) + num(dedication.quota) * 12;
+  return round2(yearly / hours);
 }
 
 // The working hours «Anys» gives the year a period starts in (null: none).
