@@ -23,7 +23,27 @@ const INVOICE_TYPE = 2;
 
 const EXPENSE = 'api::received-expense.received-expense';
 
-function makeStrapi({ permissions, expenses = {}, userFestives = {}, dedications = [], linkedFiles = [] }) {
+// the projects and series of the diets (review of issues/476)
+const OPEN = { id: 9, is_mother: false, project_state: { can_assign_documents: true } };
+const CLOSED = { id: 10, is_mother: false, project_state: { can_assign_documents: false } };
+const MOTHER = { id: 11, is_mother: true, project_state: { can_assign_documents: true } };
+const PROJECTS = [OPEN, CLOSED, MOTHER, { id: 12, is_mother: false, project_state: null }];
+const SERIES = [
+  { id: 7, name: '2026', rectificative: false },
+  { id: 8, name: '2025', rectificative: false },
+  { id: 13, name: 'R2026', rectificative: true },
+  { id: 14, name: 'Dietes', rectificative: false },
+];
+
+function makeStrapi({
+  permissions,
+  expenses = {},
+  userFestives = {},
+  dedications = [],
+  linkedFiles = [],
+  projects = PROJECTS,
+  series = SERIES,
+}) {
   const query = (uid) => ({
     findOne: jest.fn(async ({ where }) => {
       if (uid === 'plugin::users-permissions.user') {
@@ -42,6 +62,8 @@ function makeStrapi({ permissions, expenses = {}, userFestives = {}, dedications
         const day = where.from.$lte;
         return dedications.filter((d) => d.user === where.users_permissions_user.id && d.from <= day && d.to >= day);
       }
+      if (uid === 'api::project.project') return projects.filter((p) => where.id.$in.includes(p.id));
+      if (uid === 'api::serie.serie') return series;
       return [];
     }),
   });
@@ -172,11 +194,29 @@ describe('issues/476: the hours reports for a worker', () => {
 });
 
 describe('issues/476: her own diets in Despeses', () => {
-  const myDiet = { id: 1, paid: false, contact: { id: MY_CONTACT }, document_type: { id: DIET }, documents: [{ id: 50 }] };
+  const myDiet = {
+    id: 1,
+    paid: false,
+    contact: { id: MY_CONTACT },
+    document_type: { id: DIET },
+    documents: [{ id: 50 }],
+    projects: [{ id: CLOSED.id }],
+  };
   const myPaidDiet = { id: 2, paid: true, contact: { id: MY_CONTACT }, document_type: { id: DIET }, documents: [] };
   const otherDiet = { id: 3, paid: false, contact: { id: OTHER_CONTACT }, document_type: { id: DIET }, documents: [] };
   const myInvoice = { id: 4, paid: false, contact: { id: MY_CONTACT }, document_type: { id: INVOICE_TYPE }, documents: [] };
-  const expenses = { 1: myDiet, 2: myPaidDiet, 3: otherDiet, 4: myInvoice };
+  const myPartlyPaidDiet = {
+    id: 5,
+    paid: false,
+    partial_payments: [{ id: 'a1', date: '2026-03-20', amount: 10 }],
+    contact: { id: MY_CONTACT },
+    document_type: { id: DIET },
+    documents: [],
+  };
+  // stored as JSON text by some databases
+  const myPartlyPaidText = { ...myPartlyPaidDiet, id: 6, partial_payments: '[{"id":"b2","date":"2026-03-20","amount":5}]' };
+  const myLockedDiet = { id: 7, paid: false, updatable: false, contact: { id: MY_CONTACT }, document_type: { id: DIET }, documents: [] };
+  const expenses = { 1: myDiet, 2: myPaidDiet, 3: otherDiet, 4: myInvoice, 5: myPartlyPaidDiet, 6: myPartlyPaidText, 7: myLockedDiet };
   const dedications = [{ user: ME, from: '2026-01-01', to: '2026-12-31', pct_irpf: 15 }];
 
   it('lists only her diets', async () => {
@@ -246,6 +286,86 @@ describe('issues/476: her own diets in Despeses', () => {
     await refused(`${EXPENSE}.delete`, { method: 'DELETE', params: { id: '4' } });
   });
 
+  // review of issues/476: a diet paid in part (issues/412) or locked by the
+  // office could still be changed, deleted and given receipts
+  it.each([
+    ['paid in part', '5'],
+    ['paid in part, stored as text', '6'],
+    ['locked by the office', '7'],
+  ])('a diet %s is only hers to read', async (_, id) => {
+    setup({ permissions: WORKER, expenses, dedications });
+    await allowed(`${EXPENSE}.findOne`, { params: { id } });
+    await refused(`${EXPENSE}.update`, { method: 'PUT', params: { id }, body: { data: { comments: 'x' } } });
+    await refused(`${EXPENSE}.delete`, { method: 'DELETE', params: { id } });
+    await refused('plugin::upload.content-api.upload', {
+      method: 'POST',
+      body: { ref: EXPENSE, refId: id, field: 'documents' },
+    });
+  });
+
+  // review of issues/476: she could put her diet in any project and any series
+  it('names only projects that admit documents, besides the ones already on the diet', async () => {
+    setup({ permissions: WORKER, expenses, dedications });
+    const create = (projects, extra = {}) => ({
+      method: 'POST',
+      body: { data: { serial: 7, emitted: '2026-02-01', projects, ...extra } },
+    });
+    await allowed(`${EXPENSE}.create`, create([OPEN.id]));
+    await allowed(`${EXPENSE}.create`, create([{ id: OPEN.id, name: 'Obert' }]));
+    await allowed(`${EXPENSE}.create`, create([]));
+    for (const bad of [[CLOSED.id], [MOTHER.id], [12], [404], [OPEN.id, CLOSED.id]]) {
+      const ctx = makeCtx({ handler: `${EXPENSE}.create`, ...create(bad) });
+      await expect(run(ctx)).rejects.toMatchObject({ name: 'ValidationError' });
+    }
+    const legacy = makeCtx({ handler: `${EXPENSE}.create`, ...create(undefined, { project: CLOSED.id }) });
+    await expect(run(legacy)).rejects.toMatchObject({ name: 'ValidationError' });
+    await refused(`${EXPENSE}.create`, create(['x']));
+    await refused(`${EXPENSE}.create`, create({ id: OPEN.id }));
+    // the project already on her diet stays, even if it no longer admits documents
+    await allowed(`${EXPENSE}.update`, { method: 'PUT', params: { id: '1' }, body: { data: { projects: [CLOSED.id, OPEN.id] } } });
+    const ctx = makeCtx({ handler: `${EXPENSE}.update`, method: 'PUT', params: { id: '1' }, body: { data: { projects: [MOTHER.id] } } });
+    await expect(run(ctx)).rejects.toMatchObject({ name: 'ValidationError' });
+  });
+
+  it('a new diet goes in the series of its year', async () => {
+    const serialOf = async (data, series) => {
+      setup({ permissions: WORKER, expenses, dedications, series });
+      const ctx = await allowed(`${EXPENSE}.create`, { method: 'POST', body: { data } });
+      return ctx.request.body.data.serial;
+    };
+    // the year of the diet, whatever she chose
+    expect(await serialOf({ serial: 13, emitted: '2026-02-01' })).toBe(7);
+    expect(await serialOf({ serial: 7, emitted: '2025-12-30' })).toBe(8);
+    expect(await serialOf({ serial: { id: 14 }, emitted: '2026-02-01' })).toBe(7);
+    // no series of that year: hers, if it isn't a rectificative one
+    expect(await serialOf({ serial: 14, emitted: '2024-05-01' })).toBe(14);
+    setup({ permissions: WORKER, expenses, dedications });
+    for (const serial of [13, 404, null]) {
+      const ctx = makeCtx({ handler: `${EXPENSE}.create`, method: 'POST', body: { data: { serial, emitted: '2024-05-01' } } });
+      await expect(run(ctx)).rejects.toMatchObject({ name: 'ValidationError', message: expect.stringMatching(/sèrie de 2024/) });
+    }
+  });
+
+  // review of issues/476: what she can't read, she can't search or filter by
+  it('can\'t filter, sort or search her diets by the office\'s notes', async () => {
+    setup({ permissions: WORKER, expenses });
+    for (const query of [
+      { _where: { comments_internal_contains: 'a' } },
+      { _where: { _or: [{ 'comments_internal_contains': 'a' }] } },
+      { filters: { comments_internal: { $startsWith: 'a' } } },
+      { _sort: 'comments_internal:ASC' },
+      { comments_internal_contains: 'a' },
+    ]) {
+      const ctx = makeCtx({ handler: `${EXPENSE}.list`, query });
+      await expect(run(ctx)).rejects.toMatchObject({ name: 'ValidationError' });
+    }
+    const ctx = await allowed(`${EXPENSE}.list`, { query: { _q: 'Dinar' } });
+    expect(ctx.query._q).toBeUndefined();
+    const search = JSON.stringify(ctx.query._where);
+    expect(search).toContain('comments_contains');
+    expect(search).not.toContain('comments_internal');
+  });
+
   // review of issues/476: a PUT without lines kept the totals she sent (the
   // lifecycle only recomputes them from the lines), and a PUT with the series
   // and no code numbered the diet again on every save
@@ -267,7 +387,9 @@ describe('issues/476: her own diets in Despeses', () => {
     setup({ permissions: WORKER, expenses, dedications });
     const ctx = await allowed(`${EXPENSE}.create`, {
       method: 'POST',
-      body: { data: { serial: 7, total: 5000, total_irpf: 0, lines: [{ concept: 'Dieta amb IRPF', base: 10, quantity: 1 }] } },
+      body: {
+        data: { serial: 7, emitted: '2026-02-01', total: 5000, total_irpf: 0, lines: [{ concept: 'Dieta amb IRPF', base: 10, quantity: 1 }] },
+      },
     });
     expect(ctx.request.body.data.serial).toBe(7);
     expect(ctx.request.body.data).not.toHaveProperty('total');

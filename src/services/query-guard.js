@@ -150,6 +150,9 @@ function guardSets(app = global.strapi) {
     'invoice_hours_price',
     // a task's comments are dropped from workers' answers, so not filterable either (issues/391)
     'task_comments',
+    // the office's notes on a document, dropped from members' and workers'
+    // answers: `_where[comments_internal_contains]` read them (review of issues/476)
+    'comments_internal',
   ]);
   cached = { app, everybody, limited };
   return cached;
