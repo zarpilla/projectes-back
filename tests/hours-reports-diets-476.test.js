@@ -246,6 +246,34 @@ describe('issues/476: her own diets in Despeses', () => {
     await refused(`${EXPENSE}.delete`, { method: 'DELETE', params: { id: '4' } });
   });
 
+  // review of issues/476: a PUT without lines kept the totals she sent (the
+  // lifecycle only recomputes them from the lines), and a PUT with the series
+  // and no code numbered the diet again on every save
+  it('a change can\'t set the totals nor renumber the diet', async () => {
+    setup({ permissions: WORKER, expenses, dedications });
+    const ctx = await allowed(`${EXPENSE}.update`, {
+      method: 'PUT',
+      params: { id: '1' },
+      body: { data: { total: 5000, total_base: 5000, total_vat: 0, total_irpf: 0, serial: 7, code: 'D-9', number: 9, comments: 'Dinar' } },
+    });
+    const data = ctx.request.body.data;
+    for (const field of ['total', 'total_base', 'total_vat', 'total_irpf', 'serial', 'code', 'number']) {
+      expect(data).not.toHaveProperty(field);
+    }
+    expect(data.comments).toBe('Dinar');
+  });
+
+  it('a new diet keeps its series, to be numbered, and not the totals', async () => {
+    setup({ permissions: WORKER, expenses, dedications });
+    const ctx = await allowed(`${EXPENSE}.create`, {
+      method: 'POST',
+      body: { data: { serial: 7, total: 5000, total_irpf: 0, lines: [{ concept: 'Dieta amb IRPF', base: 10, quantity: 1 }] } },
+    });
+    expect(ctx.request.body.data.serial).toBe(7);
+    expect(ctx.request.body.data).not.toHaveProperty('total');
+    expect(ctx.request.body.data).not.toHaveProperty('total_irpf');
+  });
+
   it('links only files she has just uploaded or that were already on the diet', async () => {
     setup({ permissions: WORKER, expenses, dedications, linkedFiles: [50, 60] });
     await allowed(`${EXPENSE}.update`, { method: 'PUT', params: { id: '1' }, body: { data: { documents: [50, 70] } } });

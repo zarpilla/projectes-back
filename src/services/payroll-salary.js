@@ -19,7 +19,7 @@
  */
 const moment = require('moment');
 const { periodFullTime } = require('./full-time-hours');
-const { periodPayments } = require('./payments');
+const { periodPayments, accrualMonths } = require('./payments');
 
 function periodHours(period, date) {
   if (!period) return 0;
@@ -91,14 +91,15 @@ function monthSalary(year, month, periods, festives) {
 
 /**
  * An extra payment of a 14-payment period (issues/474), in the advances of
- * `month`: it accrues over the 6 months that end in that month (Jan–Jun for
- * June, Jul–Dec for December), day by day, at the monthly salary of each day's
- * period when that period has 14 payments. A whole semester on 14 payments
- * gives one monthly salary; half of it, half; none, 0.
+ * `month`: it accrues over the months since the other extra one (payments.js
+ * accrualMonths: Jan–Jun for June, Jul–Dec for December), day by day, at the
+ * monthly salary of each day's period when that period has 14 payments. A
+ * whole stretch on 14 payments gives one monthly salary; half of it, half;
+ * none, 0.
  */
-function extraPay(year, month, periods) {
+function extraPay(year, month, periods, months) {
   const end = moment(`${year}-${month}-01`, 'YYYY-M-DD').endOf('month');
-  const day = end.clone().subtract(5, 'months').startOf('month');
+  const day = end.clone().subtract(accrualMonths(month, months) - 1, 'months').startOf('month');
   let sum = 0;
   let days = 0;
   for (; day.isSameOrBefore(end, 'day'); day.add(1, 'day')) {

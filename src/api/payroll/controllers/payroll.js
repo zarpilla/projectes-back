@@ -190,7 +190,7 @@ module.exports = createCoreController('api::payroll.payroll', ({ strapi }) => ({
           for (const m of extraMonths) {
             const month = months.find((mo) => mo.month == m);
             if (!month || !y) continue;
-            const total = Number(extraPay(year, m, dedications).toFixed(2));
+            const total = Math.round(extraPay(year, m, dedications, extraMonths) * 100) / 100;
             if (!(total > 0)) continue;
             const exists = userPayrolls.find(
               (up) => up.extra && idOf(up.year) === String(y.id) && idOf(up.month) === String(month.id),
