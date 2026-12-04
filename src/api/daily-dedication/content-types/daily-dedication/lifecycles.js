@@ -29,6 +29,11 @@ function refuseInvalid(data, current = {}) {
   if (hours !== null && hours !== undefined && hours !== '' && !(Number(hours) >= 0)) {
     throw new ApplicationError('daily-dedication hours must be 0 or more');
   }
+  // 12 or 14 payments a year: the schema's min/max let 13 through (review of issues/474)
+  const payments = data.payments;
+  if (payments !== null && payments !== undefined && payments !== '' && ![12, 14].includes(Number(payments))) {
+    throw new ApplicationError('Les pagues han de ser 12 o 14');
+  }
 }
 
 // event.state is shared between a query's before and after hooks

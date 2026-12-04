@@ -68,6 +68,19 @@ describe('classifyFestiveTypes', () => {
     });
   });
 
+  // review of issues/477: only «Festiu …» was a holiday, so a personal
+  // «Festius locals» or «Fira local» became an absence
+  it('keeps the personal types named as holidays among the holidays', () => {
+    const { isAbsence } = require('../src/services/classify-festive-types');
+    for (const name of ['Festius locals', 'Festiu local', 'Fira local', 'Festa major', 'Dia local', 'festes de la vila']) {
+      expect(isAbsence({ name, personal: true })).toBe(false);
+    }
+    for (const name of ['Vacances', 'Lliure Elecció', 'Assumptes propis', 'Permís retribuït', 'Baixa per incapacitat temporal']) {
+      expect(isAbsence({ name, personal: true })).toBe(true);
+    }
+    expect(isAbsence({ name: 'Vacances', personal: false })).toBe(false);
+  });
+
   it('also sorts types the column default already marked «festive»', async () => {
     rows = [
       { id: 1, name: 'Festiu Estatal', personal: false, kind: 'festive' },

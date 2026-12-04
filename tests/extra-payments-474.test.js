@@ -180,3 +180,74 @@ describe('«Crear bestretes» with 14 payments', () => {
     expect(created.some((p) => !p.extra && p.month === 12)).toBe(true);
   });
 });
+
+// review of issues/474: «Crea» on the month and «Crear bestretes» each looked
+// for the extra before saving it, so both at once could make two
+describe('one extra payment a person and month', () => {
+  beforeEach(() => jest.resetModules());
+  afterEach(() => {
+    delete global.strapi;
+  });
+
+  const lifecyclesWith = (existing) => {
+    const findOne = jest.fn(async () => existing);
+    global.strapi = { db: { query: () => ({ findOne }) } };
+    jest.doMock('../src/services/me-settings', () => ({ getMe: async () => ({}) }));
+    return { lifecycles: require('../src/api/payroll/content-types/payroll/lifecycles'), findOne };
+  };
+  const extra = { extra: true, users_permissions_user: 1, year: { id: 7 }, month: 6, net_base: 1800 };
+
+  it('refuses a second extra of the same month', async () => {
+    const { lifecycles, findOne } = lifecyclesWith({ id: 91 });
+    await expect(lifecycles.beforeCreate({ params: { data: { ...extra } } })).rejects.toMatchObject({
+      name: 'ApplicationError',
+      message: "Ja hi ha la paga extra d'aquest mes",
+    });
+    expect(findOne.mock.calls[0][0].where).toEqual({
+      extra: true,
+      users_permissions_user: { id: 1 },
+      year: { id: 7 },
+      month: { id: 6 },
+    });
+  });
+
+  it('lets the first one through, and the monthly advances as before', async () => {
+    const { lifecycles } = lifecyclesWith(null);
+    await expect(lifecycles.beforeCreate({ params: { data: { ...extra } } })).resolves.toBeUndefined();
+    const again = lifecyclesWith({ id: 90 });
+    await expect(
+      again.lifecycles.beforeCreate({ params: { data: { ...extra, extra: false } } }),
+    ).resolves.toBeUndefined();
+    expect(again.findOne).not.toHaveBeenCalled();
+  });
+
+  it('«Crear bestretes» counts an extra made meanwhile as existing', async () => {
+    const { ApplicationError } = require('@strapi/utils').errors;
+    global.strapi = {
+      db: {
+        query: (uid) => ({
+          findMany: async () => {
+            if (uid === 'api::month.month') return Array.from({ length: 12 }, (_, i) => ({ id: i + 1, month: i + 1 }));
+            if (uid === 'api::year.year') return [{ id: 7, year: 2026 }];
+            if (uid === 'plugin::users-permissions.user') return [{ id: 1, username: 'anna' }];
+            if (uid === 'api::daily-dedication.daily-dedication') {
+              return [{ id: 11, from: '2026-01-01', to: '2026-12-31', hours: 8, monthly_salary: 2000, quota: 300, payments: 14 }];
+            }
+            return [];
+          },
+          findOne: async () => (uid === 'api::me.me' ? { options: { payments_mode: 'fourteen' } } : null),
+          create: async ({ data }) => {
+            if (data.extra && data.month === 6) throw new ApplicationError("Ja hi ha la paga extra d'aquest mes");
+            return { id: 1, ...data, year: { id: data.year }, month: { id: data.month } };
+          },
+        }),
+      },
+    };
+    jest.doMock('@strapi/strapi', () => ({
+      factories: { createCoreController: (uid, fn) => fn({ strapi: global.strapi }) },
+    }));
+    const controller = require('../src/api/payroll/controllers/payroll');
+    const { userPayrollsInfo } = await controller.createAll({ query: { year: '2026' } });
+    expect(userPayrollsInfo[0]).toMatchObject({ created: 12, extraCreated: 1, extraExisting: 1 });
+  });
+});

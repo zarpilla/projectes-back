@@ -45,6 +45,20 @@ describe('daily-dedication validation (issues/225)', () => {
     await expect(lifecycles.beforeCreate({ params: { data } })).rejects.toThrow(/0 or more/);
   });
 
+  // review of issues/474: the schema's min 12 / max 14 let 13 through
+  it('takes 12 or 14 payments a year, nothing in between', async () => {
+    const period = (payments) => ({ from: '2027-07-01', to: '2027-12-31', hours: 8, payments, users_permissions_user: user });
+    for (const payments of [13, '13', 0, 15]) {
+      await expect(lifecycles.beforeCreate({ params: { data: period(payments) } })).rejects.toThrow(/12 o 14/);
+    }
+    for (const payments of [12, 14, '14']) {
+      await expect(lifecycles.beforeCreate({ params: { data: period(payments) } })).resolves.toBeUndefined();
+    }
+    await expect(
+      lifecycles.beforeUpdate({ params: { data: { payments: 13 }, where: { id: 5 } } }),
+    ).rejects.toMatchObject({ name: 'ApplicationError' });
+  });
+
   it('accepts a one-day period with 0 h', async () => {
     const data = { from: '2027-07-01', to: '2027-07-01', hours: 0, users_permissions_user: user };
     await expect(lifecycles.beforeCreate({ params: { data } })).resolves.toBeUndefined();

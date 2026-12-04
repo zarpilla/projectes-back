@@ -21,7 +21,25 @@ const { applyPartialPayments, storedPayments, splitPayments } = require('../../.
  */
 const PARTIAL = { totalField: 'net_base', totalLabel: "l'import net de la bestreta" };
 
+const { errors: { ApplicationError } } = require('@strapi/utils');
+
 const day = (v) => (v ? String(v).substring(0, 10) : null);
+const idOf = (v) => (v && typeof v === 'object' ? v.id : v);
+
+// One extra payment a person and month (issues/474): «Crea» on the month and
+// «Crear bestretes» each looked before saving, so both at once could make two.
+async function refuseSecondExtra(data) {
+  if (!data || data.extra !== true) return;
+  const user = idOf(data.users_permissions_user);
+  const year = idOf(data.year);
+  const month = idOf(data.month);
+  if (!user || !year || !month) return;
+  const existing = await strapi.db.query('api::payroll.payroll').findOne({
+    where: { extra: true, users_permissions_user: { id: user }, year: { id: year }, month: { id: month } },
+    select: ['id'],
+  });
+  if (existing) throw new ApplicationError("Ja hi ha la paga extra d'aquest mes");
+}
 
 function netDateFollowsPayment(data, existing) {
   const value = (field) => (data[field] !== undefined ? data[field] : existing && existing[field]);
@@ -34,6 +52,7 @@ function netDateFollowsPayment(data, existing) {
 
 module.exports = {
   async beforeCreate(event) {
+    await refuseSecondExtra(event.params.data);
     const me = await getMe();
     if (me && me.bank_account_payroll && !event.params.data.bank_account) {
       event.params.data.bank_account = me.bank_account_payroll;
