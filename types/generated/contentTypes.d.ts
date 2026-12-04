@@ -796,6 +796,7 @@ export interface ApiDailyDedicationDailyDedication extends Struct.CollectionType
     createdAt: Schema.Attribute.DateTime;
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> & Schema.Attribute.Private;
     from: Schema.Attribute.Date;
+    full_time_hours: Schema.Attribute.Decimal;
     hours: Schema.Attribute.Decimal;
     hoursperday: Schema.Attribute.String;
     locale: Schema.Attribute.String & Schema.Attribute.Private;
@@ -812,6 +813,7 @@ export interface ApiDailyDedicationDailyDedication extends Struct.CollectionType
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> & Schema.Attribute.Private;
     users_permissions_user: Schema.Attribute.Relation<'manyToOne', 'plugin::users-permissions.user'>;
+    work_schedule: Schema.Attribute.Relation<'manyToOne', 'api::work-schedule.work-schedule'>;
   };
 }
 
@@ -3498,6 +3500,38 @@ export interface ApiVerifactuVerifactu extends Struct.SingleTypeSchema {
   };
 }
 
+export interface ApiWorkScheduleWorkSchedule extends Struct.CollectionTypeSchema {
+  collectionName: 'work_schedules';
+  info: {
+    displayName: 'Work Schedule';
+    pluralName: 'work-schedules';
+    singularName: 'work-schedule';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> & Schema.Attribute.Private;
+    hours: Schema.Attribute.Decimal &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMax<
+        {
+          max: 24;
+          min: 1;
+        },
+        number
+      >;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<'oneToMany', 'api::work-schedule.work-schedule'> &
+      Schema.Attribute.Private;
+    name: Schema.Attribute.String & Schema.Attribute.Required;
+    publishedAt: Schema.Attribute.DateTime;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> & Schema.Attribute.Private;
+  };
+}
+
 export interface ApiWorkdayLogWorkdayLog extends Struct.CollectionTypeSchema {
   collectionName: 'workday_logs';
   info: {
@@ -4074,6 +4108,7 @@ declare module '@strapi/strapi' {
       'api::verifactu-chain.verifactu-chain': ApiVerifactuChainVerifactuChain;
       'api::verifactu-declaration.verifactu-declaration': ApiVerifactuDeclarationVerifactuDeclaration;
       'api::verifactu.verifactu': ApiVerifactuVerifactu;
+      'api::work-schedule.work-schedule': ApiWorkScheduleWorkSchedule;
       'api::workday-log.workday-log': ApiWorkdayLogWorkdayLog;
       'api::year.year': ApiYearYear;
       'plugin::content-releases.release': PluginContentReleasesRelease;

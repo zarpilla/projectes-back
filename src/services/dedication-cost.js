@@ -8,7 +8,8 @@
  *
  *   (monthly_salary + quota + pct_quota % of the salary) × 12
  *   ÷ working hours of the year the period starts in (Anys), 1764 h if that
- *   year has none.
+ *   year has none, in proportion to the period's full-time hours against the
+ *   entity's default (issues/475: 7 h with the default 8 h → 7/8 of them).
  *
  * The modal priced a jornada with the year table of the day it was saved: a
  * 2026–27 jornada saved before 2026 existed in «Anys» kept the 1764 h
@@ -20,6 +21,7 @@
 const DEDICATION = 'api::daily-dedication.daily-dedication';
 const YEAR = 'api::year.year';
 const DEFAULT_WORKING_HOURS = 1764;
+const { yearHoursFor, defaultFullTime } = require('./full-time-hours');
 
 const round2 = (v) => Math.round((Number(v) + Number.EPSILON) * 100) / 100;
 const blank = (v) => v === null || v === undefined || v === '';
@@ -37,11 +39,11 @@ const yearOf = (from) => {
  * The cost per hour of a jornada, or undefined when it has no salary (then the
  * caller keeps the costByHour it has: periods without a salary price nothing).
  */
-function costByHourOf(dedication, workingHours) {
+function costByHourOf(dedication, workingHours, defaultHours) {
   if (!dedication || blank(dedication.monthly_salary)) return undefined;
   const salary = Number(dedication.monthly_salary);
   if (!Number.isFinite(salary)) return undefined;
-  const hours = Number(workingHours) > 0 ? Number(workingHours) : DEFAULT_WORKING_HOURS;
+  const hours = yearHoursFor(Number(workingHours) > 0 ? Number(workingHours) : DEFAULT_WORKING_HOURS, dedication, defaultHours);
   const monthly = salary + num(dedication.quota) + (num(dedication.pct_quota) * salary) / 100;
   return round2((monthly * 12) / hours);
 }
@@ -56,7 +58,7 @@ async function workingHoursOf(year) {
 /** The cost per hour of a jornada (merged saved + sent fields), from «Anys». */
 async function deriveCostByHour(dedication) {
   if (!dedication || blank(dedication.monthly_salary)) return undefined;
-  return costByHourOf(dedication, await workingHoursOf(yearOf(dedication.from)));
+  return costByHourOf(dedication, await workingHoursOf(yearOf(dedication.from)), await defaultFullTime());
 }
 
 /**
@@ -69,9 +71,10 @@ async function rederiveYear(year, workingHours) {
   const rows = await strapi.db.query(DEDICATION).findMany({
     where: { from: { $gte: `${year}-01-01`, $lte: `${year}-12-31` } },
   });
+  const defaultHours = await defaultFullTime();
   let written = 0;
   for (const row of rows) {
-    const cost = costByHourOf(row, workingHours);
+    const cost = costByHourOf(row, workingHours, defaultHours);
     if (cost === undefined || (!blank(row.costByHour) && Number(row.costByHour) === cost)) continue;
     await strapi.db.query(DEDICATION).update({ where: { id: row.id }, data: { costByHour: cost } });
     written += 1;
@@ -91,11 +94,12 @@ async function rederiveYear(year, workingHours) {
 async function rederiveFrom(day = '2026-01-01') {
   const rows = await strapi.db.query(DEDICATION).findMany({ where: { from: { $gte: day } } });
   const hoursByYear = new Map();
+  const defaultHours = await defaultFullTime();
   let written = 0;
   for (const row of rows) {
     const year = yearOf(row.from);
     if (!hoursByYear.has(year)) hoursByYear.set(year, await workingHoursOf(year));
-    const cost = costByHourOf(row, hoursByYear.get(year));
+    const cost = costByHourOf(row, hoursByYear.get(year), defaultHours);
     if (cost === undefined || (!blank(row.costByHour) && Number(row.costByHour) === cost)) continue;
     strapi.log.info(`[dedicationCost] jornada ${row.id} (${row.from}): ${row.costByHour} → ${cost}`);
     await strapi.db.query(DEDICATION).update({ where: { id: row.id }, data: { costByHour: cost } });

@@ -72,6 +72,8 @@ for (const name of [
   'project-likelihood',
   'task-state',
   'task-topic',
+  // issues/475: Hores de jornada laboral
+  'work-schedule',
   'year',
   'month',
   'dedication-type',
