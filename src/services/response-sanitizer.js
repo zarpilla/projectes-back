@@ -215,6 +215,8 @@ function rulesFor({ member = false, selfId = null, permissions = [], ownOrders =
     'budget-line.simple-expense': { drop: LINE_AMOUNTS, nestedOnly: true },
     'expense.expense': { drop: LINE_AMOUNTS, nestedOnly: true },
     'hours.hours': { drop: LINE_AMOUNTS, nestedOnly: true },
+    // a worker's own diets (issues/476): the office's notes are not hers
+    'api::received-expense.received-expense': { drop: ['comments_internal'] },
   };
   // an order's invoice, for whoever can't read the invoices (drivers, workers):
   // `incidences?populate[order][populate][emitted_invoice]` gave a driver the

@@ -70,6 +70,8 @@ const TIME_COUNTER = 'api::time-counter.time-counter';
 const WORKDAY_LOG = 'api::workday-log.workday-log';
 const DAILY_DEDICATION = 'api::daily-dedication.daily-dedication';
 const FESTIVE = 'api::festive.festive';
+const USER_FESTIVE = 'api::user-festive.user-festive';
+const RECEIVED_EXPENSE = 'api::received-expense.received-expense';
 const PIVOT_VIEW = 'api::pivot-table-view.pivot-table-view';
 
 // What a member may change on an order delivered to her contact but owned by
@@ -1049,7 +1051,11 @@ async function scopeOrdersImport(ctx, next, { userId }) {
 // ---------------------------------------------------------------------------
 
 const ORDERS_IMPORT = 'api::orders-import.orders-import';
-const UPLOAD_TARGETS = { [ORDERS_IMPORT]: { field: 'file', owner: 'users_permissions_user' } };
+const UPLOAD_TARGETS = {
+  [ORDERS_IMPORT]: { field: 'file', owner: 'users_permissions_user' },
+  // the receipts of her own diet, not paid yet (issues/476)
+  'api::received-expense.received-expense': { field: 'documents', diet: true },
+};
 
 function uploadedFiles(ctx) {
   const files = ctx.request && ctx.request.files && ctx.request.files.files;
@@ -1070,11 +1076,16 @@ async function scopeUpload(ctx, next, { strapi, userId }) {
   if (ref !== undefined || refId !== undefined || field !== undefined) {
     const target = typeof ref === 'string' ? UPLOAD_TARGETS[ref] : null;
     if (!target || field !== target.field || !/^\d+$/.test(String(refId))) throw forbidden();
-    const row = await strapi.db.query(ref).findOne({
-      where: { id: Number(refId) },
-      populate: { [target.owner]: { select: ['id'] } },
-    });
-    if (!row || idOf(row[target.owner]) !== userId) throw forbidden();
+    if (target.diet) {
+      const diet = await ownDiet(strapi, { params: { id: String(refId) }, state: {} }, userId);
+      if (!diet || isPaid(diet)) throw forbidden();
+    } else {
+      const row = await strapi.db.query(ref).findOne({
+        where: { id: Number(refId) },
+        populate: { [target.owner]: { select: ['id'] } },
+      });
+      if (!row || idOf(row[target.owner]) !== userId) throw forbidden();
+    }
   }
   if (uploadedFiles(ctx).some(isSvg)) {
     throw new errors.ValidationError('No es poden pujar imatges SVG');
@@ -1477,8 +1488,159 @@ async function scopeOwnActivitiesOfProjects(ctx, next, { userId }) {
   }
 }
 
+/**
+ * Informes › Dedicació real and Previsió dedicació (issues/476): the Gantt of
+ * every person, cut to her own row, cells and Excel rows. The read cache keeps
+ * the whole Gantt (it runs inside this middleware), so it is cut after it.
+ */
+async function scopeOwnGantt(ctx, next, { userId }) {
+  await next();
+  const body = ctx.body;
+  if (!body || typeof body !== 'object') return;
+  const mine = (id) => Number(id) === userId;
+  if (Array.isArray(body.leaders)) body.leaders = body.leaders.filter((l) => l && mine(l.id));
+  if (body.cells && typeof body.cells === 'object') {
+    body.cells = Object.fromEntries(Object.entries(body.cells).filter(([id]) => mine(id)));
+  }
+  if (Array.isArray(body.dedications)) body.dedications = body.dedications.filter((d) => d && mine(d.user_id));
+}
+
+/** The maximum days of each holiday type (Hores anuals): the ones of everyone and hers (issues/476). */
+async function scopeUserFestiveRow(ctx, next, { strapi, userId }) {
+  const where = addressedRow(ctx);
+  if (!where) throw forbidden();
+  const row = await strapi.db
+    .query(USER_FESTIVE)
+    .findOne({ where, populate: { users_permissions_user: { select: ['id'] } } });
+  if (row && row.users_permissions_user && idOf(row.users_permissions_user) !== userId) throw forbidden();
+  return next();
+}
+
+// ---------------------------------------------------------------------------
+// Her own diets (issues/476): a worker (`hours`) enters her diets in Despeses.
+// A diet is a received expense of the «Dieta» document type (id 4, as the
+// front's «Nova dieta») addressed to her contact, the one linked to her user.
+// She reads only those, and on what she saves the server sets the type, her
+// contact and the IRPF of each line (her own %, which she doesn't read: salary
+// fields, response-sanitizer); what the office decides (payment, numbering
+// flags, internal notes, bank) is dropped. A paid diet is the office's.
+// ---------------------------------------------------------------------------
+
+const DIET_DOCUMENT_TYPE = 4;
+const DIET_OFFICE_FIELDS = [
+  'paid',
+  'paid_date',
+  'partial_payments',
+  'sent',
+  'sent_date',
+  'code',
+  'number',
+  'updatable',
+  'updatable_admin',
+  'vat_paid_date',
+  'irpf_paid_date',
+  'deductible_vat_pct',
+  'comments_internal',
+  'bank_account',
+  'payment_method',
+  'contact_info',
+  'document_concept',
+];
+// the line of a diet that pays IRPF: «Dieta amb IRPF», «<concepte> - amb IRPF» (ModalBoxDiet)
+const DIET_IRPF_LINE = /amb\s+IRPF/i;
+
+async function scopeOwnDietList(ctx, next, { strapi, userId }) {
+  const contactIds = idList(await memberContactIds(strapi, userId));
+  narrowQuery(
+    ctx,
+    { 'contact.id_in': contactIds, 'document_type.id': DIET_DOCUMENT_TYPE },
+    { contact: { id: { $in: contactIds } }, document_type: { id: DIET_DOCUMENT_TYPE } },
+  );
+  return next();
+}
+
+async function ownDiet(strapi, ctx, userId) {
+  const where = addressedRow(ctx);
+  if (!where) throw forbidden();
+  const row = await strapi.db.query(RECEIVED_EXPENSE).findOne({
+    where,
+    select: ['id', 'paid', 'paid_date'],
+    populate: { contact: { select: ['id'] }, document_type: { select: ['id'] }, documents: { select: ['id'] } },
+  });
+  if (!row) return null;
+  const contactIds = await memberContactIds(strapi, userId);
+  if (idOf(row.document_type) !== DIET_DOCUMENT_TYPE || !contactIds.includes(idOf(row.contact))) throw forbidden();
+  return row;
+}
+
+/** Her IRPF % on `date`, from her working period (daily dedication). */
+async function irpfOn(strapi, userId, date) {
+  const day = String(date || new Date().toISOString()).slice(0, 10);
+  const periods = await strapi.db.query(DAILY_DEDICATION).findMany({
+    where: { users_permissions_user: { id: userId }, from: { $lte: day }, to: { $gte: day } },
+    select: ['id', 'pct_irpf'],
+  });
+  const period = periods.find((p) => p && p.pct_irpf);
+  return period ? Number(period.pct_irpf) || 0 : 0;
+}
+
+async function checkDietPayload(ctx, strapi, userId, current) {
+  const payload = payloadOf(ctx);
+  for (const field of DIET_OFFICE_FIELDS) delete payload[field];
+  payload.document_type = DIET_DOCUMENT_TYPE;
+  const contactIds = await memberContactIds(strapi, userId);
+  if (!contactIds.length) {
+    throw new errors.ValidationError(
+      "La teva usuària no està vinculada a cap contacte: demana a l'oficina que el vinculi per poder crear dietes",
+    );
+  }
+  const asked = payload.contact !== undefined && payload.contact !== null ? Number(idOf(payload.contact)) : null;
+  payload.contact = contactIds.includes(asked) ? asked : contactIds[0];
+  // only files she has just uploaded, or that were already on this diet (as issues/387)
+  if (payload.documents !== undefined) {
+    if (!Array.isArray(payload.documents)) throw forbidden();
+    const ids = payload.documents.map((d) => Number(idOf(d)));
+    if (ids.some((id) => !Number.isInteger(id))) throw forbidden();
+    const own = new Set(((current && current.documents) || []).map((d) => d.id));
+    const added = ids.filter((id) => !own.has(id));
+    if ((await linkedFileIds(strapi, added)).size) throw forbidden();
+  }
+  if (Array.isArray(payload.lines)) {
+    const irpf = await irpfOn(strapi, userId, payload.emitted);
+    payload.lines = payload.lines.map((line) =>
+      line && typeof line === 'object' ? { ...line, irpf: DIET_IRPF_LINE.test(String(line.concept || '')) ? irpf : 0 } : line,
+    );
+  }
+}
+
+const isPaid = (row) => Boolean(row && (row.paid || row.paid_date));
+
+async function scopeOwnDietRow(ctx, next, { strapi, userId }) {
+  const row = await ownDiet(strapi, ctx, userId);
+  if (!row) return next();
+  if (ctx.method !== 'GET' && isPaid(row)) throw forbidden();
+  if (ctx.method === 'PUT') await checkDietPayload(ctx, strapi, userId, row);
+  return next();
+}
+
+async function scopeOwnDietCreate(ctx, next, { strapi, userId }) {
+  await checkDietPayload(ctx, strapi, userId, null);
+  return next();
+}
+
 const OWN_SCOPES = {
   'api::project.project.findWithPhasesBoth': scopeOwnActivitiesOfProjects,
+  'api::project.project.findDedications': scopeOwnGantt,
+  'api::project.project.findRealDedications': scopeOwnGantt,
+  [`${ACTIVITY}.totalByDay`]: scopeOwnList,
+  [`${USER_FESTIVE}.find`]: scopeFestiveList,
+  [`${USER_FESTIVE}.findOne`]: scopeUserFestiveRow,
+  [`${RECEIVED_EXPENSE}.find`]: scopeOwnDietList,
+  [`${RECEIVED_EXPENSE}.list`]: scopeOwnDietList,
+  [`${RECEIVED_EXPENSE}.findOne`]: scopeOwnDietRow,
+  [`${RECEIVED_EXPENSE}.create`]: scopeOwnDietCreate,
+  [`${RECEIVED_EXPENSE}.update`]: scopeOwnDietRow,
+  [`${RECEIVED_EXPENSE}.delete`]: scopeOwnDietRow,
   [`${ACTIVITY}.find`]: scopeOwnList,
   [`${ACTIVITY}.getForCalendar`]: scopeOwnList,
   [`${ACTIVITY}.findOne`]: scopeOwnRow(ACTIVITY),

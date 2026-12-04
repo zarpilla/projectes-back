@@ -174,9 +174,13 @@ describe('Despeses lists (issues/325)', () => {
     for (const uid of [RI, RE, PAYROLL]) {
       expect(isAllowed(`${uid}.list`, ['projects'])).toBe(true);
       expect(isAllowed(`${uid}.list`, ['admin'])).toBe(true);
-      for (const p of ['hours', 'orders', 'orders_admin', 'orders_delivery'])
+      for (const p of ['orders', 'orders_admin', 'orders_delivery'])
         expect(isAllowed(`${uid}.list`, [p])).toBe(false);
     }
+    // a worker lists her own diets only (issues/476, hours-reports-diets-476.test.js)
+    expect(isAllowed(`${RE}.list`, ['hours'])).toBe(true);
+    expect(isAllowed(`${RI}.list`, ['hours'])).toBe(false);
+    expect(isAllowed(`${PAYROLL}.list`, ['hours'])).toBe(false);
   });
 
   it.each([
