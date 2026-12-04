@@ -144,11 +144,27 @@ const ENTITY_FIELD_TRANSLATIONS = {
   product: { base: 'Preu base', vat: '% IVA' },
   // Models 303 i 390: lines of these types go to boxes 30/31 (or 38/39)
   'expense-type': { capital_goods: "Béns d'inversió" },
+  // a person's maximum can be of an absence type too (issues/477)
+  'user-festive': { festive_type: "Tipus de festiu o d'absència" },
 };
 
 // Catalan names of enumeration values (the form and the list show these).
 const ENUM_LABELS = {
   'document-type': { type: { income: 'Ingrés', expense: 'Despesa' } },
+};
+
+// Tables that are a part of another entity's rows (issues/477): «Tipus
+// d'absència» are the holiday types of kind «absence». Same schema and API;
+// the list shows only its kind and a new row is saved with it (FIXED_VALUES).
+const VIEWS_OF = {
+  'absence-type': 'festive-type',
+};
+
+// Values a new or edited row of the table always gets (not shown in the form).
+const FIXED_VALUES = {
+  'festive-type': { kind: 'festive' },
+  // an absence is always a person's own
+  'absence-type': { kind: 'absence', personal: true },
 };
 
 // Help under a field of the admin form.
@@ -167,12 +183,17 @@ const FIELD_HELP = {
     capital_goods: "Marcat: l'IVA de les factures rebudes d'aquest tipus va a les caselles de béns d'inversió del model 303 (30/31).",
   },
   'festive-type': {
-    personal: "Marcat: cada persona en té els seus dies (vacances, lliure elecció). Sense marcar: festius per a totes (estatals, autonòmics).",
+    personal: "Marcat: cada persona en té els seus dies (p. ex. festiu local). Sense marcar: festius per a totes (estatals, autonòmics).",
     max: "Dies a l'any que en té cada persona. Es pot canviar per a una persona a «Festius d'usuari».",
+  },
+  // issues/477: entered with the «Absència» button of Hores dedicades
+  'absence-type': {
+    name: "Es tria amb el botó «Absència» d'Hores dedicades. Com els festius, els dies es resten a Hores anuals i al Saldo d'hores.",
+    max: "Dies a l'any que en té cada persona (p. ex. vacances 23). Buit: sense màxim (baixes, permisos). Es pot canviar per a una persona a «Festius d'usuari».",
   },
   // issues/310: the holidays for everyone; a person's own are set in Hores dedicades
   festive: {
-    festive_type: "Només els tipus per a totes. Les vacances i els festius de cada persona es posen a Hores dedicades.",
+    festive_type: "Només els tipus per a totes. Els festius de cada persona i les absències es posen a Hores dedicades.",
   },
   'user-festive': {
     users_permissions_user: "Buit: el màxim de l'any per a totes (p. ex. 2027 té 9 festius estatals i 3 de Catalunya).",
@@ -235,6 +256,9 @@ const HIDDEN_FIELDS = {
   strategy: ['code_name'],
   // the table lists the holidays for everyone, those with no person (issues/310)
   festive: ['users_permissions_user'],
+  // issues/477: each table is one kind (FIXED_VALUES); an absence is always personal
+  'festive-type': ['kind'],
+  'absence-type': ['kind', 'personal'],
   // the server's key for «Comanda registrada fora de temps» (late-order incidences)
   'incidence-category': ['system_key'],
 };
@@ -247,7 +271,7 @@ const REQUIRED_FIELDS = {
 // The options a relation offers in the admin form, by the option's fields.
 const OPTION_FILTERS = {
   // a holiday for everyone takes a type for everyone (issues/310)
-  festive: { festive_type: { personal: false } },
+  festive: { festive_type: { personal: false, kind: 'festive' } },
 };
 
 // Which rows the admin list asks the API for (a query string, read by the
@@ -255,6 +279,9 @@ const OPTION_FILTERS = {
 const LIST_VIEWS = {
   // the holidays for everyone, newest first; the people's own are not listed (issues/310)
   festive: { query: '_where[users_permissions_user_null]=true', sort: ['date', 'desc'] },
+  // issues/477: one table per kind
+  'festive-type': { query: '_where[kind]=festive' },
+  'absence-type': { query: '_where[kind]=absence' },
   'incidence-category': { sort: ['order', 'asc'] },
   'task-topic': { sort: ['order', 'asc'] },
 };
@@ -312,6 +339,8 @@ const ADMIN_ENTITIES = {
   // issues/310: the holidays for everyone
   festive: 'festives',
   'festive-type': 'festive-types',
+  // issues/477: the holiday types of kind «absence» (VIEWS_OF)
+  'absence-type': 'festive-types',
   'route-rate': 'route-rates',
   'route-pickup-notice': 'route-pickup-notices',
   // issues/431: admins only (not in OFFICE_ENTITIES)
@@ -354,6 +383,7 @@ const DISPLAY_NAMES = {
   festive: { displayName: 'Festius de totes', displayNameSingular: 'Festiu de totes' },
   year: { displayName: 'Anys', displayNameSingular: 'Any' },
   'festive-type': { displayName: 'Tipus de festiu', displayNameSingular: 'Tipus de festiu' },
+  'absence-type': { displayName: "Tipus d'absència", displayNameSingular: "Tipus d'absència" },
   'route-rate': { displayName: 'Tarifes de ruta', displayNameSingular: 'Tarifa de ruta' },
   pickup: { displayName: 'Punts de recollida', displayNameSingular: 'Punt de recollida' },
   'route-pickup-notice': { displayName: 'Avisos de dipòsit', displayNameSingular: 'Avís de dipòsit' },
@@ -386,9 +416,9 @@ module.exports = {
         try {
           const schemaPath = path.join(
             srcApiDir,
-            singularFolder,
+            VIEWS_OF[singularFolder] || singularFolder,
             'content-types',
-            singularFolder,
+            VIEWS_OF[singularFolder] || singularFolder,
             'schema.json',
           );
           if (!fs.existsSync(schemaPath)) {
@@ -413,6 +443,7 @@ module.exports = {
             metadata.listQuery = LIST_VIEWS[singularFolder].query;
             metadata.listSort = LIST_VIEWS[singularFolder].sort;
           }
+          if (FIXED_VALUES[singularFolder]) metadata.fixed = FIXED_VALUES[singularFolder];
 
           for (const [attrName, attr] of orderedAttributes(singularFolder, schema.attributes)) {
             // Skip internal timestamp/audit fields.

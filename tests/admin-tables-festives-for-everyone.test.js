@@ -65,7 +65,8 @@ describe('«Festius de totes» admin table (issues/310)', () => {
 
   it('leaves the other tables as they were', async () => {
     const { byName } = await load();
-    expect(byName['festive-type'].listQuery).toBeUndefined();
+    // issues/477: the holiday types list only the holidays (the absences are their own table)
+    expect(byName['festive-type'].listQuery).toBe('_where[kind]=festive');
     expect(byName['festive-type'].attributes.name.required).toBe(false);
     expect(byName['user-festive'].attributes.users_permissions_user.help).toMatch(/màxim de l'any per a totes/);
   });

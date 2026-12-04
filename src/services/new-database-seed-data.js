@@ -35,11 +35,17 @@ const CATALOGS = {
     { name: "Ajustament salarial final d'any", vat_pct: 0 },
   ],
   'api::festive-type.festive-type': [
-    { name: 'Festiu Estatal', personal: false, max: 8 },
-    { name: 'Festiu Catalunya', personal: false, max: 4 },
-    { name: 'Festiu Local', personal: true, max: 2 },
-    { name: 'Vacances', personal: true, max: 23 },
-    { name: 'Lliure Elecció', personal: true, max: 3 },
+    // issues/477: «Festiu» and «Absència» in Hores dedicades (kind)
+    { name: 'Festiu Estatal', personal: false, max: 8, kind: 'festive' },
+    { name: 'Festiu Catalunya', personal: false, max: 4, kind: 'festive' },
+    { name: 'Festiu Local', personal: true, max: 2, kind: 'festive' },
+    { name: "Festiu establert per l'organització", personal: false, kind: 'festive' },
+    { name: 'Vacances', personal: true, max: 23, kind: 'absence' },
+    { name: 'Lliure Elecció', personal: true, max: 3, kind: 'absence' },
+    { name: 'Permís retribuït', personal: true, kind: 'absence' },
+    { name: 'Permís no retribuït', personal: true, kind: 'absence' },
+    { name: 'Baixa per incapacitat temporal', personal: true, kind: 'absence' },
+    { name: 'Altres absències', personal: true, kind: 'absence' },
   ],
   'api::income-type.income-type': [
     { name: 'Factura prestació serveis', vat_pct: 21, trashed: false },

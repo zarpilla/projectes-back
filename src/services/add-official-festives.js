@@ -11,8 +11,9 @@
  * existing tenant that year's dates on its next deploy.
  *
  * A date the tenant already has as a holiday for everyone (any type) is left
- * alone, so dates entered by hand are not doubled. The type is found by name;
- * a tenant that renamed it gets its first holiday type for everyone instead.
+ * alone, so dates entered by hand are not doubled. The type is found by name
+ * (or one of its ALIASES); a tenant that renamed it otherwise gets its first
+ * holiday type for everyone instead.
  *
  * Hores anuals compares each type's days with its maximum (Festiu Estatal 8,
  * Festiu Catalunya 4) and takes the missing ones as still to come. When the
@@ -32,6 +33,12 @@ const USER_FESTIVE = 'api::user-festive.user-festive';
 const YEAR = 'api::year.year';
 
 const sameName = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+// Other names a tenant gives the official types (issues/477: «Festiu autonòmic»)
+const ALIASES = {
+  'festiu catalunya': ['festiu autonòmic', 'festiu autonomic'],
+};
+const isNamed = (type, name) =>
+  sameName(type.name, name) || (ALIASES[String(name).trim().toLowerCase()] || []).some((alias) => sameName(type.name, alias));
 const day = (value) => String(value || '').slice(0, 10);
 const idOf = (value) => (value && typeof value === 'object' ? value.id : value);
 
@@ -119,7 +126,7 @@ async function addOfficialFestives(year) {
     strapi.log.warn(`[addOfficialFestives] ${year}: no holiday type for everyone, no holidays added`);
     return { added: [], maximums: [] };
   }
-  const typeOf = (name) => types.find((t) => sameName(t.name, name)) || forEveryone[0];
+  const typeOf = (name) => types.find((t) => isNamed(t, name)) || forEveryone[0];
 
   const taken = new Set((await holidaysForEveryone(year)).keys());
 

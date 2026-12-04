@@ -14,6 +14,7 @@ const { ensureRefsIndex } = require('./services/integrations/refs');
 const { normalizeComponentTypes } = require('./services/normalize-component-types');
 const { backfillActivityCosts } = require('./services/backfill-activity-costs');
 const { dropPickupOrderMultidelivery } = require('./services/drop-pickup-order-multidelivery');
+const { classifyFestiveTypes } = require('./services/classify-festive-types');
 const { mergeInvalidPeriodificationYears } = require('./services/merge-invalid-periodification-years');
 const { ensureResetPasswordUrl } = require('./services/ensure-reset-password-url');
 const { ensureAuthEmailTemplates } = require('./services/ensure-auth-email-templates');
@@ -247,6 +248,8 @@ module.exports = {
       // issues/438: open pickup orders (-R), and orders whose only other order of
       // the day was a -R, lose the multidelivery discount; invoiced ones stay.
       ['dropPickupOrderMultidelivery', dropPickupOrderMultidelivery, { runOnce: true }],
+      // issues/477: holiday types split into «festius» and «absències» (Vacances, permisos, baixes).
+      ['classifyFestiveTypes', classifyFestiveTypes, { runOnce: true }],
     ];
     for (const [name, handler, options] of fixes) {
       try {
