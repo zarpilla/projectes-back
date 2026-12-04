@@ -297,6 +297,8 @@ export interface OptionsOptions extends Struct.ComponentSchema {
         number
       > &
       Schema.Attribute.DefaultTo<1>;
+    full_time_hours: Schema.Attribute.Decimal & Schema.Attribute.DefaultTo<8>;
+    full_time_mixed: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
     grantable_fiscal_years: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
     orders: Schema.Attribute.Boolean;
     show_forecast: Schema.Attribute.Boolean;

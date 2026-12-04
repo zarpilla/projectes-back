@@ -46,6 +46,7 @@ const CACHED_ROUTES = {
   'activity-type': [...CORE_READS, 'getBasic'],
   'task-state': CORE_READS,
   'task-topic': CORE_READS,
+  'work-schedule': CORE_READS,
   'bank-account': CORE_READS,
   'payment-method': CORE_READS,
   serie: CORE_READS,

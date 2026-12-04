@@ -130,6 +130,8 @@ const FIELD_TRANSLATIONS = {
 const ENTITY_FIELD_TRANSLATIONS = {
   'incidence-category': { order: 'Ordre' },
   'task-topic': { order: 'Ordre' },
+  // issues/475
+  'work-schedule': { hours: 'Hores per dia (jornada completa)' },
   pickup: { pickup: 'Recollida a la finca', city: 'Població' },
   'route-pickup-notice': { pickup: 'Recollida (magatzem)', message: 'Avís' },
   'vat-type': { value: '% IVA' },
@@ -167,8 +169,19 @@ const FIXED_VALUES = {
   'absence-type': { kind: 'absence', personal: true },
 };
 
+// Fields that can't change once the row exists (the form shows them read-only).
+const LOCKED_ON_EDIT = {
+  // a period keeps the hours it was given (issues/475)
+  'work-schedule': ['hours'],
+};
+
 // Help under a field of the admin form.
 const FIELD_HELP = {
+  // issues/475
+  'work-schedule': {
+    name: "Es tria a cada període de jornada de Persones quan a Configuració general hi ha «Jornades diferents segons la persona».",
+    hours: "Les hores d'un dia a jornada completa (100 %), p. ex. 7. Un cop creada no es poden canviar: crea'n una de nova i assigna-la a Persones.",
+  },
   // issues/461
   'task-topic': {
     name: 'Per agrupar les tasques per temes (àrees, línies de feina…), a més del seu estat.',
@@ -334,6 +347,8 @@ const ADMIN_ENTITIES = {
   'task-state': 'task-states',
   // issues/461
   'task-topic': 'task-topics',
+  // issues/475: Hores de jornada laboral
+  'work-schedule': 'work-schedules',
   'user-festive': 'user-festives',
   year: 'years',
   // issues/310: the holidays for everyone
@@ -379,6 +394,7 @@ const DISPLAY_NAMES = {
   strategy: { displayName: 'Estratègies', displayNameSingular: 'Estratègia' },
   'task-state': { displayName: 'Estats de tasca', displayNameSingular: 'Estat de tasca' },
   'task-topic': { displayName: 'Temes de tasca', displayNameSingular: 'Tema de tasca' },
+  'work-schedule': { displayName: 'Hores de jornada laboral', displayNameSingular: 'Jornada laboral' },
   'user-festive': { displayName: "Festius d'usuari", displayNameSingular: "Festiu d'usuari" },
   festive: { displayName: 'Festius de totes', displayNameSingular: 'Festiu de totes' },
   year: { displayName: 'Anys', displayNameSingular: 'Any' },
@@ -463,6 +479,7 @@ module.exports = {
             const help = (FIELD_HELP[singularFolder] || {})[attrName];
             if (help) entry.help = help;
             if ((EDITABLE_COLLECTIONS[singularFolder] || []).includes(attrName)) entry.editable = true;
+            if ((LOCKED_ON_EDIT[singularFolder] || []).includes(attrName)) entry.lockedOnEdit = true;
             const optionsWhere = (OPTION_FILTERS[singularFolder] || {})[attrName];
             if (optionsWhere) entry.optionsWhere = optionsWhere;
             if (attr.type === 'enumeration' && attr.enum) {

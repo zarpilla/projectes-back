@@ -53,6 +53,14 @@
     },
     "hoursperday": {
       "type": "string"
+    },
+    "full_time_hours": {
+      "type": "decimal"
+    },
+    "work_schedule": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::work-schedule.work-schedule"
     }
   }
 }

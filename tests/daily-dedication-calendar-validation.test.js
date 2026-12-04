@@ -21,7 +21,7 @@ beforeEach(() => {
     findMany: jest.fn(async () => [saved]),
     findOne: jest.fn(async () => saved),
   };
-  const activityQuery = { findMany: jest.fn(async () => []), update: jest.fn() };
+  const activityQuery = { findMany: jest.fn(async () => []), findOne: jest.fn(async () => null), update: jest.fn() };
   global.strapi = {
     db: { query: jest.fn((uid) => (uid === DEDICATION ? dedicationQuery : activityQuery)) },
   };

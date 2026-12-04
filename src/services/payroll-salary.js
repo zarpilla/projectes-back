@@ -7,16 +7,18 @@
  * (tests/payroll-salary.test.js here, tests/unit/payrollSalary.spec.js there):
  * keep both in step (issues/290).
  *
- * - A period pays the share of a full week (40 h) of its monthly salary: its
- *   weekly hours / 40 × monthly salary. Without a weekly distribution that is
- *   hours/dia × 5 / 40 = hours/8 × salary, master's rule; with one, the sum of
- *   the distribution (9,9,9,9,0,0,0 = 36 h = 90 %).
+ * - A period pays the share of a full week of its monthly salary: its weekly
+ *   hours / (its full-time hours × 5) × monthly salary, 40 h for 8 h a day
+ *   (issues/475: a 7 h full-time day makes 35 h a full week). Without a weekly
+ *   distribution that is hours/dia × 5 / 40 = hours/8 × salary, master's rule;
+ *   with one, the sum of the distribution (9,9,9,9,0,0,0 = 36 h = 90 %).
  * - A month where the period changes is split by its working days, each at its
  *   own period's figure (issues/264). A working day: inside a period, not a
  *   holiday for everyone (a personal festive, e.g. vacation, is paid), and a
  *   day of the distribution with hours (Monday to Friday without one).
  */
 const moment = require('moment');
+const { periodFullTime } = require('./full-time-hours');
 
 function periodHours(period, date) {
   if (!period) return 0;
@@ -43,7 +45,7 @@ function weeklyHours(period) {
 }
 
 function periodMonthlySalary(period) {
-  return period ? ((Number(period.monthly_salary) || 0) * weeklyHours(period)) / 40 : 0;
+  return period ? ((Number(period.monthly_salary) || 0) * weeklyHours(period)) / (periodFullTime(period) * 5) : 0;
 }
 
 const personalFestive = (festive) =>

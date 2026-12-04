@@ -51,6 +51,14 @@
     },
     "capital_treasury_from": {
       "type": "date"
+    },
+    "full_time_hours": {
+      "type": "decimal",
+      "default": 8
+    },
+    "full_time_mixed": {
+      "type": "boolean",
+      "default": false
     }
   }
 }
