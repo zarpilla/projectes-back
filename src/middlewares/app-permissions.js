@@ -60,6 +60,7 @@ const { routeRunsOn, loadRouteClosures, nextRouteDay } = require('../api/order/s
 const { relationId } = require('../services/relation-input');
 const { appPermissionsOf: cachedAppPermissionsOf } = require('../services/app-permissions');
 const { forbiddenField, guardSets, filterPaths } = require('../services/query-guard');
+const { storedPayments } = require('../services/partial-payments');
 
 const ORDER = 'api::order.order';
 const CONTACT = 'api::contact.contact';
@@ -72,6 +73,8 @@ const DAILY_DEDICATION = 'api::daily-dedication.daily-dedication';
 const FESTIVE = 'api::festive.festive';
 const USER_FESTIVE = 'api::user-festive.user-festive';
 const RECEIVED_EXPENSE = 'api::received-expense.received-expense';
+const PROJECT = 'api::project.project';
+const SERIE = 'api::serie.serie';
 const PIVOT_VIEW = 'api::pivot-table-view.pivot-table-view';
 
 // What a member may change on an order delivered to her contact but owned by
@@ -1053,7 +1056,7 @@ async function scopeOrdersImport(ctx, next, { userId }) {
 const ORDERS_IMPORT = 'api::orders-import.orders-import';
 const UPLOAD_TARGETS = {
   [ORDERS_IMPORT]: { field: 'file', owner: 'users_permissions_user' },
-  // the receipts of her own diet, not paid yet (issues/476)
+  // the receipts of her own diet, not paid yet nor locked (issues/476)
   'api::received-expense.received-expense': { field: 'documents', diet: true },
 };
 
@@ -1078,7 +1081,7 @@ async function scopeUpload(ctx, next, { strapi, userId }) {
     if (!target || field !== target.field || !/^\d+$/.test(String(refId))) throw forbidden();
     if (target.diet) {
       const diet = await ownDiet(strapi, { params: { id: String(refId) }, state: {} }, userId);
-      if (!diet || isPaid(diet)) throw forbidden();
+      if (!diet || isClosedDiet(diet)) throw forbidden();
     } else {
       const row = await strapi.db.query(ref).findOne({
         where: { id: Number(refId) },
@@ -1523,7 +1526,10 @@ async function scopeUserFestiveRow(ctx, next, { strapi, userId }) {
 // She reads only those, and on what she saves the server sets the type, her
 // contact and the IRPF of each line (her own %, which she doesn't read: salary
 // fields, response-sanitizer); what the office decides (payment, numbering
-// flags, internal notes, bank) is dropped. A paid diet is the office's.
+// flags, internal notes, bank) is dropped. A diet paid, even in part, or
+// locked by the office («Modificable» off) is the office's. Its projects are
+// those the form offers (state «Admet documents», not a mother), and a new
+// diet goes in the series of its year (review of issues/476).
 // ---------------------------------------------------------------------------
 
 const DIET_DOCUMENT_TYPE = 4;
@@ -1570,8 +1576,14 @@ async function ownDiet(strapi, ctx, userId) {
   if (!where) throw forbidden();
   const row = await strapi.db.query(RECEIVED_EXPENSE).findOne({
     where,
-    select: ['id', 'paid', 'paid_date'],
-    populate: { contact: { select: ['id'] }, document_type: { select: ['id'] }, documents: { select: ['id'] } },
+    select: ['id', 'paid', 'paid_date', 'partial_payments', 'updatable'],
+    populate: {
+      contact: { select: ['id'] },
+      document_type: { select: ['id'] },
+      documents: { select: ['id'] },
+      project: { select: ['id'] },
+      projects: { select: ['id'] },
+    },
   });
   if (!row) return null;
   const contactIds = await memberContactIds(strapi, userId);
@@ -1590,12 +1602,55 @@ async function irpfOn(strapi, userId, date) {
   return period ? Number(period.pct_irpf) || 0 : 0;
 }
 
+/** The projects she names on her diet: new ones only if the form offers them. */
+async function checkDietProjects(strapi, payload, current) {
+  const asked = [];
+  if (payload.projects !== undefined && payload.projects !== null) {
+    if (!Array.isArray(payload.projects)) throw forbidden();
+    asked.push(...payload.projects.map((p) => Number(idOf(p))));
+  }
+  if (payload.project !== undefined && payload.project !== null) asked.push(Number(idOf(payload.project)));
+  if (asked.some((id) => !Number.isInteger(id))) throw forbidden();
+  const kept = new Set(
+    [...((current && current.projects) || []), current && current.project].filter(Boolean).map((p) => idOf(p)),
+  );
+  const added = [...new Set(asked.filter((id) => !kept.has(id)))];
+  if (!added.length) return;
+  const rows = await strapi.db.query(PROJECT).findMany({
+    where: { id: { $in: added } },
+    select: ['id', 'is_mother'],
+    populate: { project_state: { select: ['id', 'can_assign_documents'] } },
+  });
+  const open = new Set(
+    rows.filter((p) => !p.is_mother && p.project_state && p.project_state.can_assign_documents).map((p) => p.id),
+  );
+  if (added.some((id) => !open.has(id))) {
+    throw new errors.ValidationError('La dieta només pot anar a projectes que admetin documents');
+  }
+}
+
+/** The series of a new diet: the one of its year; without it, the one she chose if it isn't a rectificative one. */
+async function dietSerial(strapi, payload) {
+  const year = String(payload.emitted || new Date().toISOString()).slice(0, 4);
+  const series = await strapi.db.query(SERIE).findMany({ select: ['id', 'name', 'rectificative'] });
+  const usable = series.filter((s) => !s.rectificative);
+  const ofYear = usable.find((s) => String(s.name || '').trim() === year);
+  const asked = usable.find((s) => s.id === Number(idOf(payload.serial)));
+  const serial = ofYear || asked;
+  if (!serial) {
+    throw new errors.ValidationError(`No hi ha cap sèrie de ${year}: demana a l'oficina que la creï`);
+  }
+  payload.serial = serial.id;
+}
+
 async function checkDietPayload(ctx, strapi, userId, current) {
   const payload = payloadOf(ctx);
   for (const field of DIET_OFFICE_FIELDS) delete payload[field];
   // a change keeps its series: with `serial` and no `code` (dropped above) the
   // lifecycle numbered the diet again on every save (review of issues/476)
   if (current) delete payload.serial;
+  else await dietSerial(strapi, payload);
+  await checkDietProjects(strapi, payload, current);
   payload.document_type = DIET_DOCUMENT_TYPE;
   const contactIds = await memberContactIds(strapi, userId);
   if (!contactIds.length) {
@@ -1622,12 +1677,14 @@ async function checkDietPayload(ctx, strapi, userId, current) {
   }
 }
 
-const isPaid = (row) => Boolean(row && (row.paid || row.paid_date));
+// paid, even in part (issues/412), or locked by the office: hers only to read
+const isClosedDiet = (row) =>
+  Boolean(row && (row.paid || row.paid_date || storedPayments(row).length || row.updatable === false));
 
 async function scopeOwnDietRow(ctx, next, { strapi, userId }) {
   const row = await ownDiet(strapi, ctx, userId);
   if (!row) return next();
-  if (ctx.method !== 'GET' && isPaid(row)) throw forbidden();
+  if (ctx.method !== 'GET' && isClosedDiet(row)) throw forbidden();
   if (ctx.method === 'PUT') await checkDietPayload(ctx, strapi, userId, row);
   return next();
 }
@@ -1922,6 +1979,8 @@ function refuseHiddenUserFilters(strapi, rootUid, ctx) {
 const SEARCH_FIELDS = {
   'api::project.project': ['name', 'description', 'purpose', 'grantable_reference'],
   'api::contact.contact': ['name', 'trade_name', 'nif', 'city', 'contact_person', 'email', 'contact_email', 'phone'],
+  // a worker's own diets (issues/476): not the office's internal notes
+  'api::received-expense.received-expense': ['code', 'comments', 'contact_invoice_number'],
 };
 const MEMBER_SEARCH_FIELDS = { ...SEARCH_FIELDS, 'api::project.project': ['name'] };
 
