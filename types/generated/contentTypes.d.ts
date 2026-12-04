@@ -1313,6 +1313,7 @@ export interface ApiFestiveTypeFestiveType extends Struct.CollectionTypeSchema {
   attributes: {
     createdAt: Schema.Attribute.DateTime;
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> & Schema.Attribute.Private;
+    kind: Schema.Attribute.Enumeration<['festive', 'absence']> & Schema.Attribute.DefaultTo<'festive'>;
     locale: Schema.Attribute.String & Schema.Attribute.Private;
     localizations: Schema.Attribute.Relation<'oneToMany', 'api::festive-type.festive-type'> &
       Schema.Attribute.Private;
