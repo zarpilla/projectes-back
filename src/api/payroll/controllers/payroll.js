@@ -207,9 +207,19 @@ module.exports = createCoreController('api::payroll.payroll', ({ strapi }) => ({
             const payroll = payrollData({
               year, m, monthId: month.id, yearId: y.id, userId: user.id, total, dedication, emitted, extra: true,
             });
-            const payrollDb = await strapi.db.query('api::payroll.payroll').create({
-              data: { ...payroll, publishedAt: new Date() },
-            });
+            let payrollDb;
+            try {
+              payrollDb = await strapi.db.query('api::payroll.payroll').create({
+                data: { ...payroll, publishedAt: new Date() },
+              });
+            } catch (e) {
+              // made meanwhile by «Crea» on the month (payroll lifecycles)
+              if (e && e.name === 'ApplicationError') {
+                extras.existing += 1;
+                continue;
+              }
+              throw e;
+            }
             userPayrolls.push(payrollDb);
             extras.created += 1;
           }

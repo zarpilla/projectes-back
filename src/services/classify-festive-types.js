@@ -8,7 +8,9 @@
  * auxiliars a table for each, both on `festive_types` by its new `kind`.
  * The types already there are sorted once:
  * - a type for everyone (personal = false) is a holiday (estatal, autonòmic);
- * - a personal type named «Festiu …» is a holiday too (Festiu Local);
+ * - a personal type named as a holiday is a holiday too: «Festiu local»,
+ *   «Festius locals», «Festa major», «Fira local» (review of issues/477: only
+ *   «Festiu …» was, so «Festius locals» or «Fira local» became absences);
  * - any other personal type is an absence (Vacances, Lliure Elecció, Permís,
  *   Baixa…).
  * Only rows with no kind yet, or still the default «festive», are looked at;
@@ -17,7 +19,9 @@
 
 const TABLE = 'festive_types';
 
-const isAbsence = (type) => type.personal !== false && type.personal !== 0 && !/^\s*festiu\b/i.test(String(type.name || ''));
+const HOLIDAY_NAME = /\b(festiu|festius|festa|festes|fira|fires|local|locals)\b/i;
+
+const isAbsence = (type) => type.personal !== false && type.personal !== 0 && !HOLIDAY_NAME.test(String(type.name || ''));
 
 async function classifyFestiveTypes() {
   const knex = strapi.db.connection;
