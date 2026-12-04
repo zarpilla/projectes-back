@@ -20,6 +20,14 @@
     },
     "max": {
       "type": "integer"
+    },
+    "kind": {
+      "type": "enumeration",
+      "enum": [
+        "festive",
+        "absence"
+      ],
+      "default": "festive"
     }
   }
 }

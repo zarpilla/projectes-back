@@ -231,3 +231,16 @@ describe('addOfficialFestives: the maximums of the year (issues/310)', () => {
     expect(createdOf(YEAR)).toEqual([{ year: 2027, working_hours: 1760, deductible_vat_pct: 100 }]);
   });
 });
+
+// issues/477: Eduxarxa calls the Catalan holidays «Festiu autonòmic»; without
+// the alias they would go to the first type for everyone (Festiu Estatal).
+describe('addOfficialFestives: a renamed type (issues/477)', () => {
+  it('puts the Catalan holidays on «Festiu autonòmic»', async () => {
+    db[FESTIVE_TYPE] = [ESTATAL, { ...CATALUNYA, name: 'Festiu autonòmic' }, ...TYPES.slice(2)];
+
+    await addOfficialFestives(2027);
+
+    const catalan = holidaysCreated().filter((c) => c.festive_type === 2).map((c) => c.date);
+    expect(catalan).toEqual(['2027-03-29', '2027-06-24', '2027-09-11']);
+  });
+});
