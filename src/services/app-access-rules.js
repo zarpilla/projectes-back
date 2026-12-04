@@ -107,17 +107,27 @@ allow(api('project'), ['findWithBasicInfo'], EVERYONE);
 // «Dedicació» pivot (hours), delivery points and the CSV import (logistics).
 allow(api('contact'), ['basic'], EVERYONE);
 
-// --- hours (workers): Hores dedicades, Registre jornades, Dedicació ------------
+// --- hours (workers): Hores dedicades, Registre jornades, Dedicació, the -------
+// dedication reports and her own diets (issues/476) ----------------------------
 // Only her own rows (middleware OWN_SCOPES): the «Persona» picker of these
 // screens is of no use to a worker, by decision (issues/099). Her daily
 // dedications come without the salary fields.
-allow(api('activity'), [...READ, ...WRITE, 'getForCalendar', 'importCalendar', 'move'], HOURS);
+allow(api('activity'), [...READ, ...WRITE, 'getForCalendar', 'importCalendar', 'move', 'totalByDay'], HOURS);
 allow(api('time-counter'), [...READ, ...WRITE], HOURS);
 allow(api('workday-log'), [...READ, ...WRITE], HOURS);
 allow(api('daily-dedication'), READ, HOURS);
 allow(api('festive'), WRITE, HOURS);
 allow(api('task'), READ, HOURS);
 allow(api('project'), ['findWithPhasesBoth'], HOURS);
+// Informes › Dedicació real, Previsió dedicació, Saldo hores and Hores anuals
+// (issues/476): only her own row and her own hours (middleware OWN_SCOPES).
+allow(api('project'), ['findDedications', 'findRealDedications'], HOURS);
+allow(api('user-festive'), READ, HOURS);
+// Despeses: her own diets (middleware OWN_SCOPES), with their receipts and the
+// series to number them.
+allow(api('received-expense'), [...READ, ...WRITE, 'list'], HOURS);
+allow(api('serie'), READ, HOURS);
+allow('plugin::upload.content-api', ['upload'], HOURS);
 // Saved pivot views: only the ones of her screens (middleware, issues/166).
 allow(api('pivot-table-view'), [...READ, ...WRITE], [HOURS, ORDERS_ADMIN]);
 const PIVOT_IDENTIFIERS = {

@@ -173,6 +173,8 @@ async function buildRealDedicationGantt({ projectStateIds, year, view = 'month',
     // Row for the Excel export (sparse shape consistent with dedicationGantt).
     dedications.push({
       project_name: projectName,
+      // whose row it is: a worker gets only hers (issues/476)
+      user_id: leader.id,
       username: user.username || '-',
       hours: a.hours,
       date: a.date,
