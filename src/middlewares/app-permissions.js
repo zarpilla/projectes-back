@@ -1528,6 +1528,12 @@ async function scopeUserFestiveRow(ctx, next, { strapi, userId }) {
 
 const DIET_DOCUMENT_TYPE = 4;
 const DIET_OFFICE_FIELDS = [
+  // the totals come from the lines (document-lifecycle): a PUT without lines
+  // kept the ones she sent, IRPF included (review of issues/476)
+  'total',
+  'total_base',
+  'total_vat',
+  'total_irpf',
   'paid',
   'paid_date',
   'partial_payments',
@@ -1587,6 +1593,9 @@ async function irpfOn(strapi, userId, date) {
 async function checkDietPayload(ctx, strapi, userId, current) {
   const payload = payloadOf(ctx);
   for (const field of DIET_OFFICE_FIELDS) delete payload[field];
+  // a change keeps its series: with `serial` and no `code` (dropped above) the
+  // lifecycle numbered the diet again on every save (review of issues/476)
+  if (current) delete payload.serial;
   payload.document_type = DIET_DOCUMENT_TYPE;
   const contactIds = await memberContactIds(strapi, userId);
   if (!contactIds.length) {

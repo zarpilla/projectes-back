@@ -67,6 +67,44 @@ describe('the amount of an extra payment (payroll-salary.js)', () => {
   });
 });
 
+// review of issues/474: the extras always took the 6 months before their
+// month, so with July and December July counted twice and January never, and
+// the same month twice gave one extra a year for 14 salaries in the cost
+describe('the months an extra accrues over (review of issues/474)', () => {
+  beforeEach(() => jest.resetModules());
+  const year = (payments, from = '2026-01-01', to = '2026-12-31') => ({ from, to, hours: 8, monthly_salary: 2000, payments });
+
+  it('from the month after the other extra up to its own', () => {
+    const { accrualMonths } = require('../src/services/payments');
+    expect(accrualMonths(6, [6, 12])).toBe(6);
+    expect(accrualMonths(12, [6, 12])).toBe(6);
+    expect(accrualMonths(7, [7, 12])).toBe(7);
+    expect(accrualMonths(12, [7, 12])).toBe(5);
+    expect(accrualMonths(3, [3, 9])).toBe(6);
+  });
+
+  it('July and December: January counts for July, July only once', () => {
+    const { extraPay } = require('../src/services/payroll-salary');
+    // 14 payments only in January: the July extra has its share of January
+    const january = [year(14, '2026-01-01', '2026-01-31')];
+    expect(extraPay(2026, 7, january, [7, 12])).toBeCloseTo((2000 * 31) / 212, 6);
+    expect(extraPay(2026, 12, january, [7, 12])).toBe(0);
+    // from 1 July: the July extra has July, December the rest; one salary in all
+    const fromJuly = [year(14, '2026-07-01')];
+    const july = extraPay(2026, 7, fromJuly, [7, 12]);
+    const december = extraPay(2026, 12, fromJuly, [7, 12]);
+    expect(july).toBeCloseTo((2000 * 31) / 212, 6);
+    expect(december).toBeCloseTo(2000, 6);
+    // a whole year on 14: two salaries, whatever the months
+    expect(extraPay(2026, 7, [year(14)], [7, 12]) + extraPay(2026, 12, [year(14)], [7, 12])).toBeCloseTo(4000, 6);
+  });
+
+  it('the same month twice is June and December', () => {
+    const { paymentsSettings } = require('../src/services/payments');
+    expect(paymentsSettings({ options: { payments_mode: 'fourteen', extra_pay_month_1: 6, extra_pay_month_2: 6 } }).months).toEqual([6, 12]);
+  });
+});
+
 describe('cost per hour with 14 payments (dedication-cost.js)', () => {
   beforeEach(() => jest.resetModules());
 
@@ -82,7 +120,7 @@ describe('cost per hour with 14 payments (dedication-cost.js)', () => {
 describe('«Crear bestretes» with 14 payments', () => {
   beforeEach(() => jest.resetModules());
 
-  function setup(existing = []) {
+  function setup(existing = [], options = { payments_mode: 'fourteen' }, from = '2026-01-01') {
     const created = [];
     global.strapi = {
       db: {
@@ -92,12 +130,12 @@ describe('«Crear bestretes» with 14 payments', () => {
             if (uid === 'api::year.year') return [{ id: 7, year: 2026 }];
             if (uid === 'plugin::users-permissions.user') return [{ id: 1, username: 'anna' }];
             if (uid === 'api::daily-dedication.daily-dedication') {
-              return [{ id: 11, from: '2026-01-01', to: '2026-12-31', hours: 8, monthly_salary: 2000, pct_irpf: 10, quota: 300, payments: 14 }];
+              return [{ id: 11, from, to: '2026-12-31', hours: 8, monthly_salary: 2000, pct_irpf: 10, quota: 300, payments: 14 }];
             }
             if (uid === 'api::payroll.payroll') return existing;
             return [];
           },
-          findOne: async () => (uid === 'api::me.me' ? { options: { payments_mode: 'fourteen' } } : null),
+          findOne: async () => (uid === 'api::me.me' ? { options } : null),
           create: async ({ data }) => {
             created.push(data);
             return { id: created.length, ...data, year: { id: data.year }, month: { id: data.month } };
@@ -120,6 +158,16 @@ describe('«Crear bestretes» with 14 payments', () => {
     expect(extras[0]).toMatchObject({ total_base: 2000, irpf_base: 200, ss_base: 0, emitted: '2026-06-30', net_base: 1800 });
     // the month's advance keeps its fixed quota
     expect(created.find((p) => !p.extra && p.month === 6).ss_base).toBe(300);
+  });
+
+  it('July and December: each extra over the months since the other one (review of issues/474)', async () => {
+    const { controller, created } = setup([], { payments_mode: 'fourteen', extra_pay_month_1: 7, extra_pay_month_2: 12 }, '2026-07-01');
+    await controller.createAll({ query: { year: '2026' } });
+    const extras = created.filter((p) => p.extra);
+    expect(extras.map((p) => p.month)).toEqual([7, 12]);
+    // July: 31 of the 212 days January–July; December: all of August–December
+    expect(extras[0].total_base).toBe(Math.round(((2000 * 31) / 212) * 100) / 100);
+    expect(extras[1].total_base).toBe(2000);
   });
 
   it("a monthly advance already there doesn't stop the extra, nor the other way round; none twice", async () => {
