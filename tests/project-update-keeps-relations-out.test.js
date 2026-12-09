@@ -30,6 +30,8 @@ describe('project beforeUpdate', () => {
         calculateProject: async (project) => Object.assign(project, { total_incomes: 1500, total_expenses: 400 }),
       }),
     };
+    // the name check (issues/473) has its own tests; this mock answers every findOne alike
+    jest.doMock('../src/api/project/services/project-name', () => ({ checkCreate: async () => {}, checkUpdate: async () => {} }));
     lifecycles = require('../src/api/project/content-types/project/lifecycles');
   });
 

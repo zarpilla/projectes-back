@@ -2448,7 +2448,7 @@ export interface ApiProjectProject extends Struct.CollectionTypeSchema {
     locale: Schema.Attribute.String & Schema.Attribute.Private;
     localizations: Schema.Attribute.Relation<'oneToMany', 'api::project.project'> & Schema.Attribute.Private;
     mother: Schema.Attribute.Relation<'oneToOne', 'api::project.project'>;
-    name: Schema.Attribute.String & Schema.Attribute.Required & Schema.Attribute.Unique;
+    name: Schema.Attribute.String & Schema.Attribute.Required;
     periodification: Schema.Attribute.Component<'periodification.periodification', true>;
     project_likelihood: Schema.Attribute.Relation<'oneToOne', 'api::project-likelihood.project-likelihood'>;
     project_original_phases: Schema.Attribute.Relation<
@@ -3160,6 +3160,7 @@ export interface ApiTaskTask extends Struct.CollectionTypeSchema {
     created: Schema.Attribute.Relation<'oneToOne', 'plugin::users-permissions.user'>;
     createdAt: Schema.Attribute.DateTime;
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> & Schema.Attribute.Private;
+    day_order: Schema.Attribute.Integer;
     description: Schema.Attribute.RichText;
     documents: Schema.Attribute.Media<'images' | 'files' | 'videos', true>;
     due_date: Schema.Attribute.Date;

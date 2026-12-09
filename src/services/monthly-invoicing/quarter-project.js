@@ -147,9 +147,10 @@ async function createQuarterProject(month) {
     throw error;
   }
   const name = found.newName;
-  const clash = projects.find((p) => normalize(p.name) === normalize(name));
+  // a project in the trash doesn't keep its name (issues/473)
+  const clash = projects.find((p) => !p.trashed && normalize(p.name) === normalize(name));
   if (clash) {
-    const error = new Error(`Ja hi ha un projecte «${clash.name}»${clash.trashed ? ' a la paperera' : ''}: recupera'l o canvia-li el nom.`);
+    const error = new Error(`Ja hi ha un projecte «${clash.name}»: canvia-li el nom.`);
     error.status = 409;
     throw error;
   }

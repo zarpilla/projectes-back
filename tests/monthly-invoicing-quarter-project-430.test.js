@@ -140,9 +140,15 @@ describe("creating the quarter's project (issues/430)", () => {
     expect(written.projects).toEqual([]);
   });
 
-  it('refused when the name is taken by a project in the trash', async () => {
+  it('a project in the trash does not keep the name (issues/473)', async () => {
     const { q: quarters, written } = setup([...rows, { id: 31, name: '4T 2026 - Logística', trashed: true, project_phases: [] }]);
-    await expect(quarters.createQuarterProject('2026-11')).rejects.toMatchObject({ status: 409, message: expect.stringContaining('a la paperera') });
+    await quarters.createQuarterProject('2026-11');
+    expect(written.projects.map((p) => p.name)).toEqual(['4T 2026 - Logística']);
+  });
+
+  it('refused when the name is taken by a live project', async () => {
+    const { q: quarters, written } = setup([...rows, { id: 31, name: '4T 2026 - logística', project_phases: [] }]);
+    await expect(quarters.createQuarterProject('2026-11')).rejects.toMatchObject({ status: 409 });
     expect(written.projects).toEqual([]);
   });
 
