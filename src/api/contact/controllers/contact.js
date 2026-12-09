@@ -21,6 +21,7 @@ const { contactsOrdersSummary } = require('../services/orders-summary');
 const { contactSnapshot, loadContact } = require('../../order/services/contact-snapshot');
 const { findNifMatches } = require('../services/nif-matches');
 const { contactSummary } = require('../services/contact-summary');
+const { capitalContributionRows } = require('../services/capital-report');
 
 const ORDER = 'api::order.order';
 
@@ -115,6 +116,16 @@ module.exports = createCoreController('api::contact.contact', ({ strapi }) => ({
     const summary = await contactSummary(strapi, ctx.params.id);
     if (!summary) return ctx.notFound();
     return summary;
+  },
+
+  /**
+   * GET /api/contacts/capital
+   * Informes › Aportacions de capital (issues/486): every capital contribution
+   * with its contact's name. Full access only, like the partners' money on a
+   * contact (app-access-rules lists it for no other permission).
+   */
+  async capital(ctx) {
+    return capitalContributionRows(strapi);
   },
 
   /**

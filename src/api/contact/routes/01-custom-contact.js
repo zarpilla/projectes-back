@@ -38,6 +38,12 @@ module.exports = {
       path: '/contacts/nif-matches',
       handler: 'contact.nifMatches',
     },
+    // Informes › Aportacions de capital (issues/486)
+    {
+      method: 'GET',
+      path: '/contacts/capital',
+      handler: 'contact.capital',
+    },
     {
       method: 'GET',
       path: '/contacts/:id/summary',
