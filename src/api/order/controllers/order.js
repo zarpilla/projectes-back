@@ -1349,6 +1349,8 @@ async function invoiceRun(ctx) {
     verifactuEnabled,
     paymentMethod,
     pdfConceptText,
+    // «Venciment» and «Previsió de cobrament» (issues/441)
+    paymentDays: meSettings?.orders_options?.invoice_payment_days,
     emitted: new Date(),
     log,
   });

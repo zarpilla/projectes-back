@@ -339,6 +339,14 @@ export interface OptionsOrdersOptions extends Struct.ComponentSchema {
   };
   attributes: {
     invoice_concept: Schema.Attribute.String;
+    invoice_payment_days: Schema.Attribute.Integer &
+      Schema.Attribute.SetMinMax<
+        {
+          min: 0;
+        },
+        number
+      > &
+      Schema.Attribute.DefaultTo<15>;
     late_order_message: Schema.Attribute.Text;
     late_pickup_message: Schema.Attribute.Text;
     late_surcharge: Schema.Attribute.Decimal & Schema.Attribute.DefaultTo<0>;

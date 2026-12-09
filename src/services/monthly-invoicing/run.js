@@ -311,6 +311,7 @@ async function run({ month, trigger = 'manual', user = null, preview = false } =
           verifactuEnabled: verifactu?.mode === 'test' || verifactu?.mode === 'real',
           paymentMethod: paymentMethods.length ? paymentMethods[0].id : null,
           pdfConceptText: me?.orders_options?.invoice_concept,
+          paymentDays: me?.orders_options?.invoice_payment_days,
           emitted: prepared.invoiceDay,
         });
       }
