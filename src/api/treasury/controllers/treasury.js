@@ -57,6 +57,7 @@ const periodificationByYear = (p) => {
 };
 const { payrollNetBankAccountName } = require('../services/payroll-bank');
 const { groupPayrollRows } = require('../services/payroll-groups');
+const { groupInvoiceIrpfRows, irpfQuarterOf } = require('../services/irpf-invoice-groups');
 const { irpfSummary, irpfMovement, quarterPaymentDate } = require('../services/irpf-summary');
 const { settleIrpf, IrpfSettleError } = require('../services/irpf-settle');
 const { vatSummary } = require('../services/vat-summary');
@@ -217,6 +218,8 @@ module.exports = createCoreController('api::treasury.treasury', ({ strapi }) => 
     const todayDay = moment().format('YYYY-MM-DD');
 
     const treasury = [];
+    // «IRPF Factura» lines, grouped per model 111 declaration (issues/485)
+    const irpfInvoiceRows = [];
     // const treasuryData = [];
     const projectExpenses = [];
     const projectIncomes = [];
@@ -942,7 +945,8 @@ module.exports = createCoreController('api::treasury.treasury', ({ strapi }) => 
           validation_key: irpfValidationKey,
           is_validated: validationMap[irpfValidationKey] || false,
         };
-        treasury.push(expense2);
+        // one line per model 111 declaration (issues/485)
+        irpfInvoiceRows.push({ ...expense2, irpf_quarter: irpfQuarterOf(e.emitted) });
       }
       if (e.total_vat) {
         if (!e.vat_paid_date) {
@@ -1048,7 +1052,8 @@ module.exports = createCoreController('api::treasury.treasury', ({ strapi }) => 
           validation_key: irpfValidationKey,
           is_validated: validationMap[irpfValidationKey] || false,
         };
-        treasury.push(expense2);
+        // one line per model 111 declaration (issues/485)
+        irpfInvoiceRows.push({ ...expense2, irpf_quarter: irpfQuarterOf(e.emitted) });
       }
       if (e.total_vat) {
         // treasury.push(vat);
@@ -1232,6 +1237,7 @@ module.exports = createCoreController('api::treasury.treasury', ({ strapi }) => 
       }
     }
     treasury.push(...groupPayrollRows(payrollRows));
+    treasury.push(...groupInvoiceIrpfRows(irpfInvoiceRows));
 
     // Group VAT documents by quarter for executed VAT
     const vatByQuarter = {};
