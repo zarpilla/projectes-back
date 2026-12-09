@@ -82,6 +82,9 @@
     "start_date": {
       "type": "date"
     },
+    "day_order": {
+      "type": "integer"
+    },
     "estimated_hours": {
       "type": "decimal"
     },
