@@ -17,6 +17,11 @@
     "invoice_concept": {
       "type": "string"
     },
+    "invoice_payment_days": {
+      "type": "integer",
+      "default": 15,
+      "min": 0
+    },
     "pickup_same_day_limit_hour": {
       "type": "integer",
       "default": 10

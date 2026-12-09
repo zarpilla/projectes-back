@@ -12,7 +12,9 @@
  * records it, and each invoice gets its income line on the project's last
  * phase.
  */
+const moment = require('moment');
 const { rawExecute } = require('../../../services/raw-sql');
+const { toLocalDay } = require('../../../services/date-fields');
 const changeLog = require('../../../services/change-log');
 const { orderInvoiceLine } = require('./final-price');
 const { orderLineConcept, invoiceConcept, invoicePdfConcept } = require('./invoice-line-concept');
@@ -27,6 +29,23 @@ function orderLine(order) {
     vat: 21,
     irpf: 0,
   };
+}
+
+/** Days from the invoice date to its due date when the setting is empty. */
+const DEFAULT_PAYMENT_DAYS = 15;
+
+/**
+ * Due date of a draft (issues/441): the invoice date plus the days of
+ * Configuració › Logística (`me.orders_options.invoice_payment_days`, 15 by
+ * default), as YYYY-MM-DD. It fills both «Venciment» and «Previsió de
+ * cobrament», so the bulk drafts need no edit one by one. Null without a date.
+ */
+function paymentDueDay(emitted, days) {
+  const n = Number(days);
+  const offset = days === null || days === undefined || days === '' || !Number.isFinite(n) || n < 0 ? DEFAULT_PAYMENT_DAYS : Math.round(n);
+  const day = toLocalDay(emitted || new Date());
+  const m = moment(day, 'YYYY-MM-DD', true);
+  return m.isValid() ? m.add(offset, 'days').format('YYYY-MM-DD') : null;
 }
 
 /**
@@ -53,7 +72,19 @@ async function invoicingProject(projectId) {
  * `emitted`: the invoice date (a Date or YYYY-MM-DD). Returns
  * [{ invoice, contact, contactOrders, owner }].
  */
-async function createOrderInvoices({ groups, project, phase, serialId, verifactuEnabled, paymentMethod, pdfConceptText, emitted, log = () => {} }) {
+async function createOrderInvoices({
+  groups,
+  project,
+  phase,
+  serialId,
+  verifactuEnabled,
+  paymentMethod,
+  pdfConceptText,
+  paymentDays,
+  emitted,
+  log = () => {},
+}) {
+  const dueDay = paymentDueDay(emitted, paymentDays);
   const invoicesByOwner = await Promise.all(
     groups.map(async ({ owner, contact, orders, lines, note }) => {
       const invoice = await strapi.service('api::emitted-invoice.emitted-invoice').create({
@@ -65,6 +96,8 @@ async function createOrderInvoices({ groups, project, phase, serialId, verifactu
           payment_method: paymentMethod,
           document_concept: invoiceConcept(orders),
           concept: invoicePdfConcept(orders, pdfConceptText),
+          paybefore: dueDay,
+          estimated_payment: dueDay,
           lines: lines || orders.map(orderLine),
           ...(note ? { comments_internal: note } : {}),
           projects: [project.id],
@@ -142,4 +175,4 @@ async function createOrderInvoices({ groups, project, phase, serialId, verifactu
   return invoicesByOwner;
 }
 
-module.exports = { createOrderInvoices, invoicingProject, orderLine };
+module.exports = { createOrderInvoices, invoicingProject, orderLine, paymentDueDay, DEFAULT_PAYMENT_DAYS };
