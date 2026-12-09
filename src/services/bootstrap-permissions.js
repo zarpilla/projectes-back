@@ -235,7 +235,7 @@ async function importSeedPermissions() {
     'document-type': ['find', 'findOne', 'create', 'update', 'delete'],
     // Taules auxiliars › Regions / Estats de tasca (issues/458): writes admin-only (isAdmin policy)
     regions: ['find', 'findOne', 'create', 'update', 'delete'],
-    task: ['create', 'find', 'findOne', 'update', 'delete', 'hours', 'alerts'],
+    task: ['create', 'find', 'findOne', 'update', 'delete', 'hours', 'alerts', 'dayOrder'],
     'task-comment': ['create', 'find', 'findOne', 'update', 'delete'],
     'task-template': ['create', 'find', 'findOne', 'update', 'delete'],
     'task-state': ['find', 'findOne', 'create', 'update', 'delete'],

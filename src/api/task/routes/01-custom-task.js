@@ -29,5 +29,11 @@ module.exports = {
       path: '/tasks/alerts',
       handler: 'task.alerts',
     },
+    // the order of the tasks of one day in the Llista (issues/482)
+    {
+      method: 'PUT',
+      path: '/tasks/day-order',
+      handler: 'task.dayOrder',
+    },
   ],
 };

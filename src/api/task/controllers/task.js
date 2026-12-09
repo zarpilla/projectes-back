@@ -170,6 +170,26 @@ module.exports = createCoreController('api::task.task', ({ strapi }) => ({
   },
 
   /**
+   * PUT /api/tasks/day-order { ids: [3, 1, 7] } (issues/482): the order of the
+   * tasks of one day in the Llista, sorted by «Data límit», as the person drags
+   * them. Shared by everyone, as the tasks are. Written straight to the column so
+   * the tasks keep their «Actualitzada» date: moving them is not a change the
+   * daily digest or the stale mark should see.
+   */
+  async dayOrder(ctx) {
+    const ids = (ctx.request.body && ctx.request.body.ids) || [];
+    const valid = Array.isArray(ids) && ids.length > 0 && ids.length <= 500 &&
+      ids.every((id) => Number.isInteger(id) && id > 0) && new Set(ids).size === ids.length;
+    if (!valid) return ctx.badRequest('ids: a list of distinct task ids');
+    await strapi.db.connection.transaction(async (trx) => {
+      for (const [index, id] of ids.entries()) {
+        await trx('tasks').where({ id }).update({ day_order: index + 1 });
+      }
+    });
+    return { ids };
+  },
+
+  /**
    * GET /api/tasks/alerts?seen=<ISO>&today=<YYYY-MM-DD>
    * The Tasques menu dot of the logged-in person (issues/307): `{ overdue,
    * fresh }` (services/alerts.js). `seen` is when she last opened Tasques,
