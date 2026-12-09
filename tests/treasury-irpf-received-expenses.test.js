@@ -68,6 +68,15 @@ async function forecast() {
   return (await actions.forecast(ctx)) || ctx.body;
 }
 
+// the IRPF line of a document, alone or inside its declaration's line (issues/485)
+const irpfRow = (treasury, to) => {
+  const [, , id, kind] = to.split('/');
+  const key = `${kind}:${id}:irpf`;
+  return treasury.find(
+    (r) => r.type === 'IRPF Factura' && (r.to === to || (r.validation_keys || []).includes(key)),
+  );
+};
+
 describe('IRPF rows of received expenses (issues/242)', () => {
   beforeEach(() => {
     jest.resetModules();
@@ -83,7 +92,7 @@ describe('IRPF rows of received expenses (issues/242)', () => {
 
   it('counts the IRPF as executed once settled, on its settlement date', async () => {
     const { treasury } = await forecast();
-    const irpf = (to) => treasury.find((r) => r.type === 'IRPF Factura' && r.to === to);
+    const irpf = (to) => irpfRow(treasury, to);
 
     expect(irpf('/document/3/received-invoices')).toMatchObject({ paid: true, datef: past.replace(/-/g, '') });
     expect(irpf('/document/1/received-expenses').paid).toBe(true);
@@ -94,7 +103,7 @@ describe('IRPF rows of received expenses (issues/242)', () => {
     const { treasury } = await forecast();
     const today = moment().format('YYYY-MM-DD');
     for (const to of ['/document/4/received-expenses', '/document/5/received-invoices']) {
-      const row = treasury.find((r) => r.type === 'IRPF Factura' && r.to === to);
+      const row = irpfRow(treasury, to);
       expect(row.paid).toBe(false);
       expect(moment(row.date).format('YYYY-MM-DD') >= today).toBe(true);
       expect(moment(row.date).date()).toBe(20);
