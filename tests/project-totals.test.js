@@ -170,6 +170,8 @@ describe('writing them', () => {
 
 describe('the project lifecycles', () => {
   function lifecycles() {
+    // the name check (issues/473) has its own tests; this mock answers every findOne alike
+    jest.doMock('../src/api/project/services/project-name', () => ({ checkCreate: async () => {}, checkUpdate: async () => {} }));
     return require('../src/api/project/content-types/project/lifecycles');
   }
 

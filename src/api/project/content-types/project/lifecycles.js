@@ -28,6 +28,7 @@ const { resolveComponentRefs } = require('../../../../services/component-refs');
 const { liveChildrenWhere } = require('../../services/motherChildren');
 const projectTotals = require('../../services/project-totals');
 const projectSeries = require('../../services/project-series');
+const projectName = require('../../services/project-name');
 
 module.exports = {
   async afterFindMany(event) {
@@ -44,6 +45,8 @@ module.exports = {
 
   async beforeCreate(event) {
     const data = event.params.data;
+    // the name is unique among the projects out of the trash (issues/473)
+    await projectName.checkCreate(data);
 
     // Extract phases before the ORM sees them (deep nested creates unsupported).
     if (data.project_original_phases && data.project_original_phases.length > 0) {
@@ -91,6 +94,8 @@ module.exports = {
   async beforeUpdate(event) {
     const data = event.params.data;
     const id = event.params.where.id || event.params.where.documentId;
+    // the name is unique among the projects out of the trash (issues/473)
+    await projectName.checkUpdate(event.params.where, data);
 
     // Store the old mother when the mother field changes, or the mother whose
     // live children change when the project goes in or out of the trash (issues/135).
