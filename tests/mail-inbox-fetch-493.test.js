@@ -116,3 +116,11 @@ test('tenant token = the one mail-inbox-tokens.sh writes (same HMAC in Python)',
   expect(fetcher.tenantToken(master, 'saio')).toBe(python);
   expect(fetcher.tenantToken(master, 'saio')).not.toBe(fetcher.tenantToken(master, 'webcoop'));
 });
+
+test('what the provider marks as spam is refused, the rest is not', async () => {
+  expect(fetcher.markedAsSpam(await message({ headers: 'X-Spam-Status: Yes (7.2/5.0)\r\n' }))).toBe(true);
+  expect(fetcher.markedAsSpam(await message({ headers: 'X-Spam-Flag: YES\r\n' }))).toBe(true);
+  // as DonDominio marks the test e-mail of 2026-12-15
+  expect(fetcher.markedAsSpam(await message({ headers: 'X-Spam-Status: No (-1.0/5.0)\r\n' }))).toBe(false);
+  expect(fetcher.markedAsSpam(await message())).toBe(false);
+});

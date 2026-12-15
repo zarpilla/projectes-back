@@ -114,6 +114,19 @@ function tenantToken(secret, tenant) {
   return crypto.createHmac('sha256', secret).update(`esstrapis-mail-inbox:${tenant}`).digest('base64url');
 }
 
+/**
+ * The provider's antispam said spam (DonDominio adds «X-Spam-Status: No
+ * (-1.0/5.0)» to every message; what it is sure of goes to its Spam folder,
+ * which is never read).
+ */
+function markedAsSpam(parsed) {
+  const header = (name) => {
+    const value = parsed.headers && parsed.headers.get(name);
+    return (Array.isArray(value) ? value : [value]).map((v) => (typeof v === 'string' ? v : (v && v.text) || '')).join(' ');
+  };
+  return /^\s*yes\b/i.test(header('x-spam-status')) || /^\s*yes\b/i.test(header('x-spam-flag'));
+}
+
 function folderFor(status) {
   if (status >= 200 && status < 300) return DONE_FOLDER;
   if (status >= 400 && status < 500) return REFUSED_FOLDER;
@@ -186,6 +199,9 @@ async function round(env) {
         } else if (dmarcFailed(parsed)) {
           folder = REFUSED_FOLDER;
           why = 'DMARC fail';
+        } else if (markedAsSpam(parsed)) {
+          folder = REFUSED_FOLDER;
+          why = 'marked as spam';
         } else {
           try {
             const result = await postToTenant(tenants.get(tenant), tenantToken(env.MAIL_INBOX_SECRET, tenant), parsed, invoiceAttachments(parsed));
@@ -229,4 +245,4 @@ async function main(env = process.env) {
 
 if (require.main === module) main();
 
-module.exports = { tenantToken, readTenants, recipientAddresses, tenantOf, dmarcFailed, invoiceAttachments, folderFor };
+module.exports = { tenantToken, readTenants, recipientAddresses, tenantOf, dmarcFailed, markedAsSpam, invoiceAttachments, folderFor };

@@ -163,9 +163,19 @@ Setting it up:
 4. Tenants read their token on the next deploy. `deploy.sh` recreates
    `mail-inbox` on the new image after a deploy to every tenant.
 
-A new tenant: `./mail-inbox-tokens.sh <tenant>` after `create-tenant.sh`. A
-tenant without `MAIL_INBOX_TOKEN` refuses the route (401): its e-mails go to
-`Rebutjats`.
+A new tenant gets its token from `create-tenant.sh` (once `envs/_mail-inbox.env`
+exists); the service rereads `tenants.conf` every round. A tenant without
+`MAIL_INBOX_TOKEN` refuses the route (401): its e-mails go to `Rebutjats`.
+
+Reading the invoices: a tenant uses its own «Lector de PDF» settings, else
+`INVOICE_PARSER_API_URL` / `INVOICE_PARSER_API_TOKEN` from its env. Put both in
+`envs/_shared.env` so that new tenants get them.
+
+Spam: DonDominio's antispam moves what it is sure of to `Spam` (never read) and
+marks the rest (`X-Spam-Status`); `Yes` goes to `Rebutjats`, as a DMARC fail
+does. What remains has to come from one of the tenant's users or listed
+senders, checked before the parser is called (no cost for the rest). Empty
+`Rebutjats` and `Importats` now and then: the mailbox has a quota.
 
 ## Checklist for a new tenant
 

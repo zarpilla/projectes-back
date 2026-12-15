@@ -65,14 +65,21 @@ function cleanupTempFile(filePath) {
  */
 async function parseInvoiceFile(buffer, { filename = 'invoice.pdf', contentType = 'application/pdf', me } = {}) {
   const meSettings = me || (await getMe());
-  if (!meSettings?.invoice_parser_api_url || !meSettings?.invoice_parser_api_token) {
+  // the tenant's own settings, else the server's (issues/493): a tenant made by
+  // create-tenant.sh gets INVOICE_PARSER_API_URL/TOKEN from envs/_shared.env
+  const ownUrl = meSettings?.invoice_parser_api_url;
+  const ownToken = meSettings?.invoice_parser_api_token;
+  const own = Boolean(ownUrl && ownToken);
+  const apiUrl = own ? ownUrl : process.env.INVOICE_PARSER_API_URL;
+  const apiToken = own ? decryptSecret(ownToken) : process.env.INVOICE_PARSER_API_TOKEN;
+  if (!apiUrl || !apiToken) {
     const error = new Error('Invoice parser API is not configured');
     error.notConfigured = true;
     throw error;
   }
 
   // an admin-configured URL: https and public addresses only (issues/378)
-  const baseUrl = checkBaseUrl(meSettings.invoice_parser_api_url);
+  const baseUrl = checkBaseUrl(apiUrl);
   const form = new FormData();
   form.append('file', buffer, { filename, contentType });
   // the tenant is the customer: the parser must never return it as the vendor
@@ -80,7 +87,7 @@ async function parseInvoiceFile(buffer, { filename = 'invoice.pdf', contentType 
   if (meSettings.nif) form.append('customer_tax_id', String(meSettings.nif));
 
   const response = await axios.post(`${baseUrl}/api/parse`, form, {
-    headers: { 'X-API-Key': decryptSecret(meSettings.invoice_parser_api_token), ...form.getHeaders() },
+    headers: { 'X-API-Key': apiToken, ...form.getHeaders() },
     maxContentLength: Infinity,
     maxBodyLength: Infinity,
     responseType: 'json',
