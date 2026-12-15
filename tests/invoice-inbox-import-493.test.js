@@ -25,7 +25,7 @@ function setup({ users = [], senders = '', projects = [], contacts = [], parser,
   const parse = parser || jest.fn(async () => ({ vendor_name: 'Paperera SL', vendor_tax_id: 'ESB12345678', invoice_number: 'F-1' }));
   jest.doMock('../src/services/invoice-parser-proxy', () => ({ parseInvoiceFile: parse }));
   jest.doMock('../src/services/me-settings', () => ({
-    getMe: async () => ({ invoice_inbox_senders: senders, invoice_parser_api_url: 'https://p', invoice_parser_api_token: 't' }),
+    getMe: async () => ({ documentId: 'me1', invoice_inbox_senders: senders, invoice_parser_api_url: 'https://p', invoice_parser_api_token: 't' }),
   }));
 
   const queries = {
@@ -223,5 +223,60 @@ describe('mail-inbox policy', () => {
     await expect(policy(ctx('a'.repeat(43)))).resolves.toBe(true);
     await expect(policy(ctx('b'.repeat(43)))).rejects.toMatchObject({ status: 401 });
     await expect(policy(ctx(''))).rejects.toMatchObject({ status: 401 });
+  });
+});
+
+describe('inbox settings', () => {
+  const KEYS = ['MAIL_INBOX_TENANT', 'MAIL_INBOX_TOKEN', 'MAIL_INBOX_ADDRESS'];
+  const saved = {};
+  beforeEach(() => KEYS.forEach((k) => (saved[k] = process.env[k])));
+  afterEach(() =>
+    KEYS.forEach((k) => (saved[k] === undefined ? delete process.env[k] : (process.env[k] = saved[k])))
+  );
+
+  test('the address is factures+<tenant>@ and needs the token to be enabled', async () => {
+    const { service } = setup({ senders: '@g.cat' });
+    process.env.MAIL_INBOX_TENANT = 'saio';
+    delete process.env.MAIL_INBOX_TOKEN;
+    delete process.env.MAIL_INBOX_ADDRESS;
+    expect(await service.inboxSettings()).toEqual({ enabled: false, address: 'factures+saio@esstrapis.org', senders: '@g.cat' });
+    process.env.MAIL_INBOX_TOKEN = 't'.repeat(43);
+    expect((await service.inboxSettings()).enabled).toBe(true);
+    delete process.env.MAIL_INBOX_TENANT;
+    expect(await service.inboxSettings()).toMatchObject({ enabled: false, address: null });
+  });
+
+  test('saving keeps only addresses and @domains, once each', async () => {
+    const { service } = setup();
+    const update = jest.fn(async () => ({}));
+    global.strapi.documents = () => ({ update });
+    await service.saveInboxSenders(' A@b.cat \nnot an address\n@g.cat, a@b.cat');
+    expect(update).toHaveBeenCalledWith({ documentId: 'me1', data: { invoice_inbox_senders: 'a@b.cat\n@g.cat' } });
+  });
+});
+
+describe('«Torna a llegir»', () => {
+  test('reads the stored file again and matches the vendor', async () => {
+    const contacts = [{ id: 7, name: 'Paperera SL', nif: 'B12345678' }];
+    const { service, queries } = setup({ contacts });
+    const file = tempFile('a.pdf');
+    global.strapi.dirs = { static: { public: path.dirname(file.filepath) } };
+    queries['api::invoice-inbox.invoice-inbox'].findOne = jest.fn(async () => ({
+      id: 4,
+      state: 'pending',
+      file_name: 'a.pdf',
+      file: { url: `/${path.basename(file.filepath)}`, mime: 'application/pdf' },
+    }));
+    const update = jest.fn(async ({ data }) => ({ id: 4, ...data }));
+    queries['api::invoice-inbox.invoice-inbox'].update = update;
+    const result = await service.reparseItem(4);
+    expect(result).toMatchObject({ parse_error: null, contact: 7 });
+    expect(result.parsed).toMatchObject({ invoice_number: 'F-1' });
+  });
+
+  test('only pending items', async () => {
+    const { service, queries } = setup();
+    queries['api::invoice-inbox.invoice-inbox'].findOne = jest.fn(async () => ({ id: 4, state: 'done' }));
+    await expect(service.reparseItem(4)).rejects.toMatchObject({ name: 'ValidationError' });
   });
 });

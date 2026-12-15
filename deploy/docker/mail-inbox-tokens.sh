@@ -5,7 +5,8 @@
 # it to docker-compose.yml when the file exists): the IMAP account and the
 # master key MAIL_INBOX_SECRET. Each tenant gets only its own token,
 # MAIL_INBOX_TOKEN = HMAC(master, "esstrapis-mail-inbox:<tenant>"), the same
-# derivation as tenantToken() in scripts/mail-inbox/fetch.js.
+# derivation as tenantToken() in scripts/mail-inbox/fetch.js, and its name as
+# MAIL_INBOX_TENANT (the inbox screen shows factures+<tenant>@).
 #
 #   ./mail-inbox-tokens.sh --all          every tenant of tenants.conf
 #   ./mail-inbox-tokens.sh <tenant>...    these tenants (after create-tenant.sh)
@@ -69,4 +70,6 @@ import base64, hashlib, hmac, os
 mac = hmac.new(os.environ["MASTER"].encode(), ("esstrapis-mail-inbox:" + os.environ["TENANT"]).encode(), hashlib.sha256).digest()
 print(base64.urlsafe_b64encode(mac).decode().rstrip("="))')
   if printf '%s' "$token" | set_value "$file" MAIL_INBOX_TOKEN; then echo "$t: token set"; else echo "$t: unchanged"; fi
+  # its own name, for the address the inbox screen shows (factures+<t>@)
+  printf '%s' "$t" | set_value "$file" MAIL_INBOX_TENANT || true
 done

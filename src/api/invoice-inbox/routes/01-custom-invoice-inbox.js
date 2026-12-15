@@ -8,6 +8,10 @@
  */
 module.exports = {
   routes: [
+    // the inbox screen: its address and who may send (full access only)
+    { method: 'GET', path: '/invoice-inboxes/settings', handler: 'invoice-inbox.settings' },
+    { method: 'PUT', path: '/invoice-inboxes/settings', handler: 'invoice-inbox.saveSettings' },
+    { method: 'POST', path: '/invoice-inboxes/:id/reparse', handler: 'invoice-inbox.reparse' },
     {
       method: 'POST',
       path: '/invoice-inboxes/email',

@@ -220,8 +220,73 @@ async function importEmail(email) {
   return { created, duplicates, project: project ? { id: project.id, name: project.name } : null };
 }
 
+/**
+ * «Torna a llegir»: the parser again on a pending item's file (it was down,
+ * or the key was missing), and the vendor matched again.
+ */
+async function reparseItem(id) {
+  const item = await strapi.db.query(INBOX).findOne({ where: { id }, populate: { file: true } });
+  if (!item) throw new errors.NotFoundError('No existeix');
+  if (item.state !== 'pending') throw new errors.ValidationError('Només es poden tornar a llegir les pendents');
+  if (!item.file || !item.file.url || /^https?:/.test(item.file.url)) {
+    throw new errors.ValidationError('El fitxer no és al servidor');
+  }
+  const path = require('path');
+  const filePath = path.join(strapi.dirs.static.public, item.file.url);
+  let parsed = null;
+  let parseError = null;
+  try {
+    parsed = await parseInvoiceFile(fs.readFileSync(filePath), {
+      filename: item.file_name || item.file.name,
+      contentType: item.file.mime,
+    });
+    if (parsed && parsed.data && !parsed.vendor_name) parsed = parsed.data;
+  } catch (error) {
+    parseError = error.notConfigured
+      ? 'El lector de factures no està configurat'
+      : `No s'ha pogut llegir la factura: ${String(error.message || error).slice(0, 200)}`;
+  }
+  const contacts = parsed ? await strapi.db.query('api::contact.contact').findMany({ select: ['id', 'name', 'nif'] }) : [];
+  const contact = matchVendorContact(contacts, parsed);
+  const updated = await strapi.db.query(INBOX).update({
+    where: { id },
+    data: { parsed, parse_error: parseError, contact: contact ? contact.id : null },
+    populate: { file: true, contact: true, project: true },
+  });
+  // the entity layer skips the private fields; db.query does not
+  if (updated) delete updated.message_ref;
+  return updated;
+}
+
+/**
+ * The inbox's address and senders for the screen. The tenant knows its name
+ * from MAIL_INBOX_TENANT (mail-inbox-tokens.sh writes it with the token).
+ */
+async function inboxSettings() {
+  const tenant = String(process.env.MAIL_INBOX_TENANT || '').trim();
+  const [local, domain] = String(process.env.MAIL_INBOX_ADDRESS || 'factures@esstrapis.org').split('@');
+  const me = await getMe();
+  return {
+    enabled: Boolean(tenant && (process.env.MAIL_INBOX_TOKEN || '').trim()),
+    address: tenant ? `${local}+${tenant}@${domain}` : null,
+    senders: (me && me.invoice_inbox_senders) || '',
+  };
+}
+
+/** Keeps the valid lines only (an address or @domain), one per line. */
+async function saveInboxSenders(text) {
+  const senders = [...new Set(senderList(text))].join('\n');
+  const me = await getMe();
+  if (!me) throw new errors.NotFoundError('No hi ha configuració');
+  await strapi.documents('api::me.me').update({ documentId: me.documentId, data: { invoice_inbox_senders: senders } });
+  return inboxSettings();
+}
+
 module.exports = {
   importEmail,
+  inboxSettings,
+  saveInboxSenders,
+  reparseItem,
   emailAddress,
   senderList,
   listedSender,

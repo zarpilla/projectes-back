@@ -8,7 +8,8 @@
 const fs = require('fs');
 const os = require('os');
 const { createCoreController } = require('@strapi/strapi').factories;
-const { importEmail } = require('../../../services/invoice-inbox-import');
+const { importEmail, inboxSettings, saveInboxSenders, reparseItem } = require('../../../services/invoice-inbox-import');
+const { adaptCtxQuery } = require('../../../services/query-adapter');
 
 function uploadedFiles(ctx) {
   const files = (ctx.request && ctx.request.files) || {};
@@ -32,6 +33,27 @@ function cleanup(files) {
 }
 
 module.exports = createCoreController('api::invoice-inbox.invoice-inbox', () => ({
+  // v3 query parameters (_limit, _sort, _where) as the other lists
+  async find(ctx) {
+    adaptCtxQuery(ctx);
+    return super.find(ctx);
+  },
+
+  /** GET /api/invoice-inboxes/settings: { enabled, address, senders } */
+  async settings() {
+    return inboxSettings();
+  },
+
+  /** POST /api/invoice-inboxes/:id/reparse: «Torna a llegir» */
+  async reparse(ctx) {
+    return reparseItem(Number(ctx.params.id));
+  },
+
+  /** PUT /api/invoice-inboxes/settings { senders }: who may send, besides the users */
+  async saveSettings(ctx) {
+    return saveInboxSenders((ctx.request.body || {}).senders);
+  },
+
   /**
    * POST /api/invoice-inboxes/email (multipart): fields from, subject, text,
    * message_id, date and the attachments. 403 = sender not allowed, 400 = no
