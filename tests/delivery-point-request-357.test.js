@@ -166,7 +166,7 @@ describe('approving or rejecting it (issues/357, seguiment)', () => {
     expect(routes).toMatch(/update: \{ policies: \['global::isAdminOrOffice'\] \}/);
     expect(routes).toMatch(/delete: \{ policies: \['global::isAdminOrOffice'\] \}/);
     const matrix = fs.readFileSync(path.join(__dirname, '../src/services/bootstrap-permissions.js'), 'utf8');
-    expect(matrix).toContain("'delivery-point-request': ['find', 'findOne', 'create', 'update', 'delete'],");
+    expect(matrix).toContain("'delivery-point-request': ['find', 'findOne', 'create', 'update', 'delete', 'pending'],");
   });
 });
 

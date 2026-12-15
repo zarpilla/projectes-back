@@ -169,6 +169,8 @@ allow(api('incidence-category'), READ, LOGISTICS);
 // logistics asks and reads her own (controller); the office marks them answered
 allow(api('delivery-point-request'), [...READ, 'create'], LOGISTICS);
 allow(api('delivery-point-request'), ['update', 'delete'], ORDERS_ADMIN);
+// the menu's counter of the requests to decide (issues/490)
+allow(api('delivery-point-request'), ['pending'], ORDERS_ADMIN);
 // the automatic monthly invoicing (issues/430): the office follows and runs it;
 // a member reads her own notices (controller) and marks them read
 allow(api('auto-invoicing-run'), [...READ, 'status', 'preview', 'runNow', 'quarterProject', 'createQuarterProject'], ORDERS_ADMIN);

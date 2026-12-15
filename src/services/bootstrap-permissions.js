@@ -283,7 +283,8 @@ async function importSeedPermissions() {
     // a delivery point's own routes (issues/351): writes office-only (isAdminOrOffice policy)
     'point-route': ['find', 'findOne', 'create', 'update', 'delete'],
     // «Consulta i autorització nou punt d'entrega» (issues/357)
-    'delivery-point-request': ['find', 'findOne', 'create', 'update', 'delete'],
+    // pending: the menu's counter for the office (issues/490)
+    'delivery-point-request': ['find', 'findOne', 'create', 'update', 'delete', 'pending'],
     // the automatic monthly invoicing and the members' notices (issues/430)
     'auto-invoicing-run': ['find', 'findOne', 'status', 'preview', 'runNow', 'quarterProject', 'createQuarterProject'],
     'member-notice': ['find', 'update'],
