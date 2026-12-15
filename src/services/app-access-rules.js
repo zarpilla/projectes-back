@@ -173,6 +173,11 @@ allow(api('delivery-point-request'), ['update', 'delete'], ORDERS_ADMIN);
 // a member reads her own notices (controller) and marks them read
 allow(api('auto-invoicing-run'), [...READ, 'status', 'preview', 'runNow', 'quarterProject', 'createQuarterProject'], ORDERS_ADMIN);
 allow(api('member-notice'), ['find', 'update'], LOGISTICS);
+// «Impuls comercialització» (issues/489): everyone in logistics reads the
+// settings (a member her own part) and the points (a member those of her
+// filters, once the office enables her: controller); the office sets them
+allow(api('commercial-impulse'), ['settings', 'points'], LOGISTICS);
+allow(api('commercial-impulse'), ['updateSettings'], ORDERS_ADMIN);
 allow(api('contact'), [...READ, 'create', 'update', 'forOrders', 'withorders'], LOGISTICS);
 // a delivery point's own routes (issues/351): everyone in logistics reads them
 // (the order form offers them); the office sets them

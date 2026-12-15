@@ -667,6 +667,33 @@ export interface ApiCityCity extends Struct.CollectionTypeSchema {
   };
 }
 
+export interface ApiCommercialImpulseCommercialImpulse extends Struct.SingleTypeSchema {
+  collectionName: 'commercial_impulses';
+  info: {
+    description: "\u00ABImpuls comercialitzaci\u00F3\u00BB (issues/489): period, recurrence thresholds and each member's access and filters";
+    displayName: 'CommercialImpulse';
+    pluralName: 'commercial-impulses';
+    singularName: 'commercial-impulse';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> & Schema.Attribute.Private;
+    fortnightly_pct: Schema.Attribute.Decimal & Schema.Attribute.DefaultTo<40>;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<'oneToMany', 'api::commercial-impulse.commercial-impulse'> &
+      Schema.Attribute.Private;
+    members: Schema.Attribute.JSON;
+    publishedAt: Schema.Attribute.DateTime;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> & Schema.Attribute.Private;
+    weekly_pct: Schema.Attribute.Decimal & Schema.Attribute.DefaultTo<75>;
+    weeks: Schema.Attribute.Integer & Schema.Attribute.DefaultTo<13>;
+  };
+}
+
 export interface ApiConfigConfig extends Struct.SingleTypeSchema {
   collectionName: 'configs';
   info: {
@@ -4034,6 +4061,7 @@ declare module '@strapi/strapi' {
       'api::bank-rule.bank-rule': ApiBankRuleBankRule;
       'api::city-route.city-route': ApiCityRouteCityRoute;
       'api::city.city': ApiCityCity;
+      'api::commercial-impulse.commercial-impulse': ApiCommercialImpulseCommercialImpulse;
       'api::config.config': ApiConfigConfig;
       'api::contact-type.contact-type': ApiContactTypeContactType;
       'api::contact.contact': ApiContactContact;

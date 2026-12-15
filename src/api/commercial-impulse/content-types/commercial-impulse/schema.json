@@ -1,0 +1,31 @@
+{
+  "kind": "singleType",
+  "collectionName": "commercial_impulses",
+  "info": {
+    "singularName": "commercial-impulse",
+    "pluralName": "commercial-impulses",
+    "displayName": "CommercialImpulse",
+    "description": "«Impuls comercialització» (issues/489): period, recurrence thresholds and each member's access and filters"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "weeks": {
+      "type": "integer",
+      "default": 13
+    },
+    "weekly_pct": {
+      "type": "decimal",
+      "default": 75
+    },
+    "fortnightly_pct": {
+      "type": "decimal",
+      "default": 40
+    },
+    "members": {
+      "type": "json"
+    }
+  }
+}
