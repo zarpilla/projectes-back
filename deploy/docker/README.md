@@ -140,6 +140,45 @@ A tenant on a preview build older than these tokens can't open Tiquets or Docume
 
 The same e-mail can be in several tenants: the tickets site keeps one user, and each session only reaches the tickets of the tenant it came from.
 
+## Invoice inbox by e-mail (`factures+<tenant>@esstrapis.org`, issues/493)
+
+One mailbox, `factures@esstrapis.org` (DonDominio, plus addressing works), for
+every tenant. The `mail-inbox` service (`scripts/mail-inbox/fetch.js`, same
+image as the backends) reads it by IMAP every 5 minutes and POSTs each e-mail
+to `http://127.0.0.1:<port>/api/invoice-inboxes/email` of the tenant in the
+address. The tenant checks the sender (its users, or «Remitents» in its
+settings), reads each PDF/photo with the invoice parser and files it in its
+inbox for review. In the mailbox, messages move to `Importats` or `Rebutjats`
+(no tenant, sender not allowed, no invoice attached); on a 5xx they stay in
+INBOX and are retried.
+
+Setting it up: `./mail-inbox-setup.sh` does all of it (rerunnable), once the
+CI has deployed an image with `scripts/mail-inbox` and the new scripts are
+copied here. By hand:
+
+1. `./mail-inbox-tokens.sh --all`: creates `envs/_mail-inbox.env` (mode 600,
+   with a new master key `MAIL_INBOX_SECRET`) and writes each tenant's own
+   `MAIL_INBOX_TOKEN` (HMAC of its name) into `envs/<t>.env`.
+2. Fill in `INVOICE_HOST` and `INVOICE_EMAIL_PASSWORD` in `envs/_mail-inbox.env`.
+3. `./render.sh && docker compose up -d mail-inbox`, then
+   `docker logs -f esstrapis-mail-inbox`.
+4. Tenants read their token on the next deploy. `deploy.sh` recreates
+   `mail-inbox` on the new image after a deploy to every tenant.
+
+A new tenant gets its token from `create-tenant.sh` (once `envs/_mail-inbox.env`
+exists); the service rereads `tenants.conf` every round. A tenant without
+`MAIL_INBOX_TOKEN` refuses the route (401): its e-mails go to `Rebutjats`.
+
+Reading the invoices: a tenant uses its own «Lector de PDF» settings, else
+`INVOICE_PARSER_API_URL` / `INVOICE_PARSER_API_TOKEN` from its env. Put both in
+`envs/_shared.env` so that new tenants get them.
+
+Spam: DonDominio's antispam moves what it is sure of to `Spam` (never read) and
+marks the rest (`X-Spam-Status`); `Yes` goes to `Rebutjats`, as a DMARC fail
+does. What remains has to come from one of the tenant's users or listed
+senders, checked before the parser is called (no cost for the rest). Empty
+`Rebutjats` and `Importats` now and then: the mailbox has a quota.
+
 ## Checklist for a new tenant
 
 After `create-tenant.sh`:

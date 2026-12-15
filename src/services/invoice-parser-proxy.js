@@ -59,6 +59,45 @@ function cleanupTempFile(filePath) {
 }
 
 /**
+ * Sends one invoice file (PDF or photo) to the invoice-parser service configured
+ * on `me` and returns its JSON. Throws when the parser is not configured or
+ * fails. Used by the form upload below and by the e-mail inbox (issues/493).
+ */
+async function parseInvoiceFile(buffer, { filename = 'invoice.pdf', contentType = 'application/pdf', me } = {}) {
+  const meSettings = me || (await getMe());
+  // the tenant's own settings, else the server's (issues/493): a tenant made by
+  // create-tenant.sh gets INVOICE_PARSER_API_URL/TOKEN from envs/_shared.env
+  const ownUrl = meSettings?.invoice_parser_api_url;
+  const ownToken = meSettings?.invoice_parser_api_token;
+  const own = Boolean(ownUrl && ownToken);
+  const apiUrl = own ? ownUrl : process.env.INVOICE_PARSER_API_URL;
+  const apiToken = own ? decryptSecret(ownToken) : process.env.INVOICE_PARSER_API_TOKEN;
+  if (!apiUrl || !apiToken) {
+    const error = new Error('Invoice parser API is not configured');
+    error.notConfigured = true;
+    throw error;
+  }
+
+  // an admin-configured URL: https and public addresses only (issues/378)
+  const baseUrl = checkBaseUrl(apiUrl);
+  const form = new FormData();
+  form.append('file', buffer, { filename, contentType });
+  // the tenant is the customer: the parser must never return it as the vendor
+  if (meSettings.name) form.append('customer_name', String(meSettings.name));
+  if (meSettings.nif) form.append('customer_tax_id', String(meSettings.nif));
+
+  const response = await axios.post(`${baseUrl}/api/parse`, form, {
+    headers: { 'X-API-Key': apiToken, ...form.getHeaders() },
+    maxContentLength: Infinity,
+    maxBodyLength: Infinity,
+    responseType: 'json',
+    timeout: 120000,
+    ...outboundAxiosOptions(),
+  });
+  return response.data;
+}
+
+/**
  * Forwards an uploaded PDF or photo to the Z.ai invoice-parser service configured on `me`.
  * @param {object} strapi
  * @param {object} ctx
@@ -70,34 +109,13 @@ async function proxyUpload(strapi, ctx) {
     if (!upload || !upload.buffer || !upload.buffer.length) {
       return ctx.badRequest('No PDF or photo was provided.');
     }
-
-    const meSettings = await getMe();
-    if (!meSettings?.invoice_parser_api_url || !meSettings?.invoice_parser_api_token) {
-      return ctx.badRequest('Invoice parser API is not configured');
-    }
-
-    // an admin-configured URL: https and public addresses only (issues/378)
-    const baseUrl = checkBaseUrl(meSettings.invoice_parser_api_url);
-    const form = new FormData();
     // unknown kinds go on as a PDF, as before: the parser tells them apart by their bytes
     const { filename, contentType } = KINDS[upload.kind] || KINDS.pdf;
-    form.append('file', upload.buffer, { filename, contentType });
-    // the tenant is the customer: the parser must never return it as the vendor
-    if (meSettings.name) form.append('customer_name', String(meSettings.name));
-    if (meSettings.nif) form.append('customer_tax_id', String(meSettings.nif));
-
-    const response = await axios.post(`${baseUrl}/api/parse`, form, {
-      headers: { 'X-API-Key': decryptSecret(meSettings.invoice_parser_api_token), ...form.getHeaders() },
-      maxContentLength: Infinity,
-      maxBodyLength: Infinity,
-      responseType: 'json',
-      timeout: 120000,
-      ...outboundAxiosOptions(),
-    });
-    return response.data;
+    return await parseInvoiceFile(upload.buffer, { filename, contentType });
   } catch (error) {
+    if (error.notConfigured) return ctx.badRequest(error.message);
     return upstreamError(ctx, error, 'invoice-parser upload', 'Failed to process the invoice file.');
   }
 }
 
-module.exports = { proxyUpload };
+module.exports = { proxyUpload, parseInvoiceFile };

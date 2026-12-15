@@ -822,6 +822,7 @@ export interface ApiDailyDedicationDailyDedication extends Struct.CollectionType
     costByHour: Schema.Attribute.Decimal;
     createdAt: Schema.Attribute.DateTime;
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> & Schema.Attribute.Private;
+    flexible_amount: Schema.Attribute.Decimal;
     from: Schema.Attribute.Date;
     full_time_hours: Schema.Attribute.Decimal;
     hours: Schema.Attribute.Decimal;
@@ -838,11 +839,13 @@ export interface ApiDailyDedicationDailyDedication extends Struct.CollectionType
         },
         number
       >;
+    pct_flexible_exempt: Schema.Attribute.Decimal;
     pct_irpf: Schema.Attribute.Decimal;
     pct_other: Schema.Attribute.Decimal;
     pct_quota: Schema.Attribute.Decimal;
     publishedAt: Schema.Attribute.DateTime;
     quota: Schema.Attribute.Decimal;
+    remuneration: Schema.Attribute.Enumeration<['ordinaria', 'flexible']>;
     scheme: Schema.Attribute.Enumeration<['autonoma', 'general']>;
     to: Schema.Attribute.Date;
     updatedAt: Schema.Attribute.DateTime;
@@ -1591,6 +1594,44 @@ export interface ApiIntegrationIntegrationRef extends Struct.CollectionTypeSchem
   };
 }
 
+export interface ApiInvoiceInboxInvoiceInbox extends Struct.CollectionTypeSchema {
+  collectionName: 'invoice_inboxes';
+  info: {
+    description: 'Received invoices sent by email, waiting to be reviewed (issues/493)';
+    displayName: 'Invoice Inbox';
+    pluralName: 'invoice-inboxes';
+    singularName: 'invoice-inbox';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    body_text: Schema.Attribute.Text;
+    contact: Schema.Attribute.Relation<'oneToOne', 'api::contact.contact'>;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> & Schema.Attribute.Private;
+    file: Schema.Attribute.Media<'images' | 'files'>;
+    file_name: Schema.Attribute.String;
+    from_email: Schema.Attribute.String;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<'oneToMany', 'api::invoice-inbox.invoice-inbox'> &
+      Schema.Attribute.Private;
+    message_ref: Schema.Attribute.String & Schema.Attribute.Private;
+    parse_error: Schema.Attribute.String;
+    parsed: Schema.Attribute.JSON;
+    project: Schema.Attribute.Relation<'oneToOne', 'api::project.project'>;
+    project_code: Schema.Attribute.String;
+    publishedAt: Schema.Attribute.DateTime;
+    received_at: Schema.Attribute.DateTime;
+    received_invoice: Schema.Attribute.Relation<'oneToOne', 'api::received-invoice.received-invoice'>;
+    state: Schema.Attribute.Enumeration<['pending', 'done', 'discarded']> &
+      Schema.Attribute.DefaultTo<'pending'>;
+    subject: Schema.Attribute.String;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> & Schema.Attribute.Private;
+  };
+}
+
 export interface ApiJustificationJustification extends Struct.CollectionTypeSchema {
   collectionName: 'justifications';
   info: {
@@ -1742,6 +1783,7 @@ export interface ApiMeMe extends Struct.SingleTypeSchema {
     ical: Schema.Attribute.String;
     invoice_email: Schema.Attribute.String;
     invoice_footer: Schema.Attribute.Text;
+    invoice_inbox_senders: Schema.Attribute.Text;
     invoice_parser_api_token: Schema.Attribute.String & Schema.Attribute.Private;
     invoice_parser_api_url: Schema.Attribute.String;
     invoice_subject: Schema.Attribute.String;
@@ -1976,6 +2018,7 @@ export interface ApiPayrollPayroll extends Struct.CollectionTypeSchema {
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> & Schema.Attribute.Private;
     emitted: Schema.Attribute.Date;
     extra: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
+    flexible_base: Schema.Attribute.Decimal;
     irpf_base: Schema.Attribute.Decimal;
     irpf_date: Schema.Attribute.Date;
     irpf_paid_date: Schema.Attribute.Date;
@@ -4089,6 +4132,7 @@ declare module '@strapi/strapi' {
       'api::income-type.income-type': ApiIncomeTypeIncomeType;
       'api::integration.api-key': ApiIntegrationApiKey;
       'api::integration.integration-ref': ApiIntegrationIntegrationRef;
+      'api::invoice-inbox.invoice-inbox': ApiInvoiceInboxInvoiceInbox;
       'api::justification.justification': ApiJustificationJustification;
       'api::kanban-view.kanban-view': ApiKanbanViewKanbanView;
       'api::legal-form.legal-form': ApiLegalFormLegalForm;

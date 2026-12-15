@@ -156,6 +156,10 @@ while [ $i -lt ${#ORDER[@]} ]; do deploy_batch "${ORDER[@]:i:PARALLEL}"; i=$((i 
 
 if [ ${#ONLY[@]} -eq 0 ]; then
   { grep -v '^BACK_TAG=' .env 2>/dev/null || true; echo "BACK_TAG=$TAG"; } > .env.new && mv .env.new .env
+  # issues/493: the mail-inbox service follows the backends' image
+  if docker compose config --services 2>/dev/null | grep -qx mail-inbox; then
+    BACK_TAG=$TAG docker compose up -d --no-deps --force-recreate mail-inbox 2>&1 | grep -vE "^\s*$" || true
+  fi
 else
   for t in "${ONLY[@]}"; do
     if [[ "$TAG" =~ $PREVIEW ]]; then PINNED[$t]=$TAG; else unset "PINNED[$t]"; fi
