@@ -1597,7 +1597,7 @@ export interface ApiIntegrationIntegrationRef extends Struct.CollectionTypeSchem
 export interface ApiInvoiceInboxInvoiceInbox extends Struct.CollectionTypeSchema {
   collectionName: 'invoice_inboxes';
   info: {
-    description: 'Received invoices sent by email, waiting to be reviewed (issues/493)';
+    description: 'Received invoices, expenses and diets sent by email, waiting to be reviewed (issues/493)';
     displayName: 'Invoice Inbox';
     pluralName: 'invoice-inboxes';
     singularName: 'invoice-inbox';
@@ -1613,6 +1613,8 @@ export interface ApiInvoiceInboxInvoiceInbox extends Struct.CollectionTypeSchema
     file: Schema.Attribute.Media<'images' | 'files'>;
     file_name: Schema.Attribute.String;
     from_email: Schema.Attribute.String;
+    kind: Schema.Attribute.Enumeration<['invoice', 'expense', 'diet']> &
+      Schema.Attribute.DefaultTo<'invoice'>;
     locale: Schema.Attribute.String & Schema.Attribute.Private;
     localizations: Schema.Attribute.Relation<'oneToMany', 'api::invoice-inbox.invoice-inbox'> &
       Schema.Attribute.Private;
@@ -1623,7 +1625,9 @@ export interface ApiInvoiceInboxInvoiceInbox extends Struct.CollectionTypeSchema
     project_code: Schema.Attribute.String;
     publishedAt: Schema.Attribute.DateTime;
     received_at: Schema.Attribute.DateTime;
+    received_expense: Schema.Attribute.Relation<'oneToOne', 'api::received-expense.received-expense'>;
     received_invoice: Schema.Attribute.Relation<'oneToOne', 'api::received-invoice.received-invoice'>;
+    sender_user_id: Schema.Attribute.Integer;
     state: Schema.Attribute.Enumeration<['pending', 'done', 'discarded']> &
       Schema.Attribute.DefaultTo<'pending'>;
     subject: Schema.Attribute.String;
