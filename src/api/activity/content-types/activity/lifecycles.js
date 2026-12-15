@@ -37,6 +37,7 @@ module.exports = {
     if (previousProjectId && previousProjectId !== projectId) {
       scheduleRefresh(previousProjectId);
     }
+    await moveLinkedWorkdayLogs(result, event.params.data);
   },
   async beforeDelete(event) {
     const where = event.params.where;
@@ -45,6 +46,26 @@ module.exports = {
     }
   },
 };
+
+/**
+ * A workday-log slot linked to an activity is the same work seen as a time
+ * range (issues/492: one slot = one activity). When the activity moves to
+ * another day (dragged in the month calendar), its slot moves with it, so the
+ * workday register and the dedicated hours keep agreeing.
+ */
+async function moveLinkedWorkdayLogs(result, data) {
+  if (!result || !result.id || !data || !data.date) return;
+  const logs = await strapi.db.query('api::workday-log.workday-log').findMany({
+    where: { activity: { id: result.id } },
+    select: ['id', 'date'],
+  });
+  const ids = logs.filter((l) => l.date !== data.date).map((l) => l.id);
+  if (!ids.length) return;
+  await strapi.db.query('api::workday-log.workday-log').updateMany({
+    where: { id: { $in: ids } },
+    data: { date: data.date },
+  });
+}
 
 async function activityProjectId(id) {
   if (!id) return undefined;
