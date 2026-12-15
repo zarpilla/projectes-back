@@ -18,8 +18,12 @@
  *   configured; the vendor is matched by NIF, then by name, as the form does;
  * - a line `projecte: 2026-001` in the body suggests the project (the code in
  *   brackets of a numbered project, or its whole name);
- * - a line `tipus: dieta` / `tipus: despesa` suggests what to make of it
- *   (default: a received invoice); a diet is for the user who sent it;
+ * - a line `tipus: despesa` (or `tipus: dieta`: a meal ticket is an expense,
+ *   the app's diets are mileage only) suggests an expense instead of a
+ *   received invoice;
+ * - an attachment is an invoice file by its content (PDF, JPEG, PNG, WebP,
+ *   HEIC), not by the type or name the sender gave it, and it is stored with
+ *   the extension of that content: an «x.html» sent as image/png is refused;
  * - the same e-mail sent twice (same Message-ID and file) is imported once.
  */
 const crypto = require('crypto');
@@ -41,14 +45,19 @@ const INVOICE_TYPES = {
   'image/heic': 'image',
   'image/heif': 'image',
 };
-const EXTENSIONS = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', heic: 'image/heic', heif: 'image/heif' };
 
-/** «Name <a@b.cat>» or «a@b.cat» → «a@b.cat», lower case; '' when there is none. */
+/**
+ * «Name <a@b.cat>» or «a@b.cat» → «a@b.cat», lower case; '' when there is none
+ * or more than one. The address is the LAST «<…>»: a display name can hold
+ * another one («"Boss <boss@victim.cat>" <x@evil.com>» is x@evil.com).
+ * The fetcher sends only the address it verified; this is the second line.
+ */
 function emailAddress(value) {
   const text = String(value || '');
-  const angle = text.match(/<([^<>\s]+@[^<>\s]+)>/);
-  const bare = angle ? angle[1] : (text.match(/[^\s<>"',;:]+@[^\s<>"',;:]+/) || [])[0];
-  return (bare || '').trim().toLowerCase();
+  const angles = [...text.matchAll(/<([^<>\s]+@[^<>\s]+)>/g)];
+  if (angles.length) return angles[angles.length - 1][1].trim().toLowerCase();
+  const bare = text.match(/[^\s<>"',;:]+@[^\s<>"',;:]+/g) || [];
+  return bare.length === 1 ? bare[0].trim().toLowerCase() : '';
 }
 
 /** `me.invoice_inbox_senders`: addresses and `@domain`s, one per line (commas too). */
@@ -81,9 +90,10 @@ async function senderAllowed(address, me) {
   return Boolean(await senderUser(address));
 }
 
-const KINDS = { factura: 'invoice', despesa: 'expense', dieta: 'diet', diet: 'diet', expense: 'expense', invoice: 'invoice' };
+// a diet ticket (a meal) is an expense: the app's «Dieta» is mileage only
+const KINDS = { factura: 'invoice', despesa: 'expense', dieta: 'expense', diet: 'expense', expense: 'expense', invoice: 'invoice' };
 
-/** «tipus: dieta» (or despesa, factura) in the body → diet / expense / invoice. */
+/** «tipus: despesa» (or dieta, factura) in the body → expense / invoice. */
 function kindFromText(text) {
   const match = String(text || '').match(/^[ \t>]*tipus[ \t]*[:=][ \t]*([a-zà-ú]+)/im);
   return (match && KINDS[match[1].toLowerCase()]) || 'invoice';
@@ -134,13 +144,56 @@ function matchVendorContact(contacts, parsed) {
   return contacts.find((c) => c.name && c.name.toLowerCase().includes(wanted)) || null;
 }
 
-/** The type of an attachment by its MIME type, else by its extension; null = not an invoice file. */
+const EXTENSION_OF = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'image/heif': 'heif' };
+
+/** The MIME type of a file by its first bytes; null when it is none of the invoice types. */
+function sniffType(head) {
+  const b = Buffer.isBuffer(head) ? head : Buffer.from(head || '');
+  if (b.subarray(0, 1024).includes('%PDF-')) return 'application/pdf';
+  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP') return 'image/webp';
+  if (b.subarray(4, 8).toString('latin1') === 'ftyp') {
+    const brand = b.subarray(8, 12).toString('latin1');
+    if (['heic', 'heix', 'hevc', 'hevx'].includes(brand)) return 'image/heic';
+    if (['mif1', 'msf1', 'heif'].includes(brand)) return 'image/heif';
+  }
+  return null;
+}
+
+function readHead(filepath) {
+  const fd = fs.openSync(filepath, 'r');
+  try {
+    const head = Buffer.alloc(4096);
+    const read = fs.readSync(fd, head, 0, head.length, 0);
+    return head.subarray(0, read);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/**
+ * The type of an attachment by its content (what the sender declares is not
+ * trusted: an HTML or SVG named «.png» would be served as a page); null = not
+ * an invoice file. `name`: the sender's name with the extension of that type.
+ */
 function invoiceFileType(file) {
-  const declared = String(file.mimetype || '').toLowerCase();
-  if (INVOICE_TYPES[declared]) return { kind: INVOICE_TYPES[declared], mimetype: declared };
-  const ext = String(file.originalFilename || '').toLowerCase().split('.').pop();
-  const byExt = EXTENSIONS[ext];
-  return byExt ? { kind: INVOICE_TYPES[byExt], mimetype: byExt } : null;
+  let mimetype;
+  try {
+    mimetype = file.filepath ? sniffType(readHead(file.filepath)) : null;
+  } catch {
+    mimetype = null;
+  }
+  if (!mimetype) return null;
+  const base = String(file.originalFilename || '')
+    .split(/[\\/]/)
+    .pop()
+    .replace(/\.[^.]*$/, '')
+    .replace(/[^\p{L}\p{N} ._()-]+/gu, '_')
+    .trim()
+    .slice(0, 200);
+  const name = `${base || 'factura'}.${EXTENSION_OF[mimetype]}`;
+  return { kind: INVOICE_TYPES[mimetype], mimetype, name };
 }
 
 function messageRef(messageId, file) {
@@ -173,7 +226,10 @@ async function importEmail(email) {
     .slice(0, MAX_FILES);
   if (!files.length) throw new errors.ValidationError('El correu no porta cap factura adjunta (PDF o imatge)');
 
-  const messageId = String(email.messageId || '').trim() || crypto.randomUUID();
+  // no Message-ID: the same e-mail sent again (a retry) still gets the same ref
+  const messageId =
+    String(email.messageId || '').trim() ||
+    crypto.createHash('sha256').update(`${from}\n${email.date || ''}\n${email.subject || ''}`).digest('hex');
   const projectCode = projectCodeFromText(email.text);
   const project = await findProjectByCode(projectCode);
   const contacts = await strapi.db.query('api::contact.contact').findMany({ select: ['id', 'name', 'nif'] });
@@ -189,7 +245,7 @@ async function importEmail(email) {
       continue;
     }
 
-    const fileName = file.originalFilename || (type.kind === 'pdf' ? 'factura.pdf' : 'factura');
+    const fileName = type.name;
     let parsed = null;
     let parseError = null;
     try {
@@ -207,7 +263,7 @@ async function importEmail(email) {
       .service('upload')
       .upload({
         data: { fileInfo: { name: fileName } },
-        files: { ...file, mimetype: type.mimetype },
+        files: { ...file, originalFilename: fileName, mimetype: type.mimetype },
       });
 
     const contact = matchVendorContact(contacts, parsed);
@@ -317,4 +373,5 @@ module.exports = {
   findProjectByCode,
   matchVendorContact,
   invoiceFileType,
+  sniffType,
 };

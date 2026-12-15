@@ -13,11 +13,22 @@
  * with MAIL_INBOX_SECRET (tenantToken; the tenant has it as MAIL_INBOX_TOKEN,
  * set by deploy/docker/mail-inbox-tokens.sh). Then:
  *   2xx                      → moved to «Importats»
- *   4xx, unknown tenant,
- *   marked as spam,
+ *   400 (no invoice attached),
+ *   403 (sender not allowed),
+ *   413, unknown tenant,
+ *   marked as spam, too big,
+ *   not one From address,
  *   sender not verified      → moved to «Rebutjats» (logged, no reply: the
  *                              sender may be forged)
- *   5xx, network error       → left in INBOX, tried again next round
+ *   any other status (401 bad token, 404/405 a tenant without the route, 5xx),
+ *   network error            → left in INBOX, tried again next round (logged
+ *                              as an error: a misconfiguration must not file
+ *                              real invoices as refused)
+ *   a message that fails to read or check 3 rounds in a row → «Rebutjats»;
+ *   one bad message never stops the others.
+ *
+ * Only the From address that was verified is sent to the tenant, never the
+ * header text: a display name can hold another address.
  *
  * Runs as the `mail-inbox` service of deploy/docker (same image as the
  * backends, host network). Environment:
@@ -43,9 +54,17 @@ const REFUSED_FOLDER = 'Rebutjats';
 // smaller images are logos and signatures, not invoices
 const MIN_IMAGE_BYTES = 20 * 1024;
 const INVOICE_TYPES = /^(application\/pdf|image\/(jpeg|png|webp|heic|heif))$/i;
+// bigger messages are refused before downloading them (the container has 256 MB)
+const MAX_MESSAGE_BYTES = 30 * 1024 * 1024;
+// rounds a message may fail to be read or checked before it is refused
+const MAX_FAILURES = 3;
 
 function log(message) {
   process.stdout.write(`${new Date().toISOString()} [mail-inbox] ${message}\n`);
+}
+
+function logError(message) {
+  process.stderr.write(`${new Date().toISOString()} [mail-inbox] ERROR ${message}\n`);
 }
 
 /** tenants.conf: «<name> <port> <uploads>» per line → Map name → port. */
@@ -110,7 +129,11 @@ function deliveryOf(source, mx) {
   const ours = received.find((h) => h.toLowerCase().includes(`by ${String(mx).toLowerCase()} `));
   const sender = (head.match(/^Return-Path:\s*<([^>]*)>/im) || [])[1];
   if (!ours) return { sender };
-  const ip = (ours.match(/\[(?:IPv6:)?([0-9a-f.:]+)\]/i) || [])[1];
+  // «from <HELO> (<rdns> [<ip>]) by …»: the IP the server saw is the one in
+  // the parentheses; a bracketed HELO («from [1.2.3.4]») is the sender's word
+  const ip =
+    (ours.match(/^Received: from \S+ \([^)]*?\[(?:IPv6:)?([0-9a-f.:]+)\][^)]*\)/i) || [])[1] ||
+    (ours.match(/^Received: from \[(?:IPv6:)?([0-9a-f.:]+)\] by /i) || [])[1];
   const helo = (ours.match(/^Received: from (\S+)/i) || [])[1];
   return { ip, helo, sender };
 }
@@ -204,13 +227,21 @@ function markedAsSpam(parsed) {
 
 function folderFor(status) {
   if (status >= 200 && status < 300) return DONE_FOLDER;
-  if (status >= 400 && status < 500) return REFUSED_FOLDER;
-  return null; // retry
+  // the e-mail itself is wrong: a sender not allowed, nothing attached, too big
+  if (status === 400 || status === 403 || status === 413) return REFUSED_FOLDER;
+  return null; // retry: the tenant is down or misconfigured, not the e-mail
 }
 
-async function postToTenant(port, token, parsed, attachments) {
+/** The one From address of the message, lower case; null when there are none or several. */
+function fromAddress(parsed) {
+  const list = (parsed && parsed.from && parsed.from.value) || [];
+  if (list.length !== 1 || !list[0].address || (list[0].group && list[0].group.length)) return null;
+  return String(list[0].address).trim().toLowerCase();
+}
+
+async function postToTenant(port, token, parsed, attachments, from) {
   const form = new FormData();
-  form.append('from', (parsed.from && parsed.from.text) || '');
+  form.append('from', from);
   form.append('subject', parsed.subject || '');
   form.append('text', parsed.text || '');
   form.append('message_id', parsed.messageId || '');
@@ -242,11 +273,76 @@ async function ensureFolders(client) {
   }
 }
 
+/**
+ * Where one message goes: { folder, why, tenant } (folder null = retry).
+ * deps: { env, tenants, mailbox, parse, check, post } (the IMAP-free part, tested).
+ */
+async function decide(source, deps) {
+  const { env, tenants, mailbox } = deps;
+  const parsed = await deps.parse(source);
+  const from = fromAddress(parsed);
+  const tenant = tenantOf(parsed, mailbox, tenants);
+  const out = (folder, why) => ({ folder, why, tenant, from: from || (parsed.from && parsed.from.text) || '?' });
+  if (!tenant) return out(REFUSED_FOLDER, 'no tenant in the address');
+  if (!from) return out(REFUSED_FOLDER, 'not exactly one From address');
+  if (dmarcFailed(parsed)) return out(REFUSED_FOLDER, 'DMARC fail');
+  if (markedAsSpam(parsed)) return out(REFUSED_FOLDER, 'marked as spam');
+  const verified = await deps.check(source, env);
+  // a DNS failure (ok: null) is retried next round, a forged sender refused
+  if (!verified.ok) return out(verified.ok === null ? null : REFUSED_FOLDER, verified.why);
+  try {
+    const result = await deps.post(tenants.get(tenant), tenantToken(env.MAIL_INBOX_SECRET, tenant), parsed, invoiceAttachments(parsed), from);
+    const folder = folderFor(result.status);
+    return out(folder, `${result.status} ${String(result.detail).slice(0, 200)}`);
+  } catch (error) {
+    return out(null, `error ${error.message}`);
+  }
+}
+
+/**
+ * Every message of INBOX, each on its own: an error reading or checking one is
+ * logged and counted (deps.failures, uid → rounds failed), and after
+ * MAX_FAILURES rounds it is refused, so one bad message never blocks the rest.
+ * client: an ImapFlow (search, fetchOne, messageMove).
+ */
+async function processInbox(client, deps) {
+  const failures = deps.failures || new Map();
+  const uids = (await client.search({ all: true }, { uid: true })) || [];
+  for (const uid of uids) {
+    let outcome;
+    try {
+      const meta = await client.fetchOne(String(uid), { size: true }, { uid: true });
+      if (meta && meta.size > MAX_MESSAGE_BYTES) {
+        outcome = { folder: REFUSED_FOLDER, why: `too big (${meta.size} bytes)` };
+      } else {
+        const message = await client.fetchOne(String(uid), { source: true }, { uid: true });
+        if (!message || !message.source) continue;
+        outcome = await decide(message.source, deps);
+      }
+      failures.delete(uid);
+    } catch (error) {
+      const count = (failures.get(uid) || 0) + 1;
+      failures.set(uid, count);
+      outcome = { folder: count >= MAX_FAILURES ? REFUSED_FOLDER : null, why: `failed ${count}/${MAX_FAILURES}: ${error.message}` };
+    }
+    const line = `uid ${uid} from ${outcome.from || '?'} → ${outcome.tenant || '-'}: ${outcome.why} → ${outcome.folder || 'retry'}`;
+    (outcome.folder ? log : logError)(line);
+    if (!outcome.folder) continue;
+    try {
+      await client.messageMove(String(uid), outcome.folder, { uid: true });
+      failures.delete(uid);
+    } catch (error) {
+      logError(`uid ${uid}: could not move to ${outcome.folder}: ${error.message}`);
+    }
+  }
+}
+
+const roundFailures = new Map();
+
 async function round(env) {
   const { ImapFlow } = require('imapflow');
   const { simpleParser } = require('mailparser');
   const tenants = readTenants(fs.readFileSync(env.MAIL_INBOX_TENANTS_CONF || '/opt/app/tenants.conf', 'utf8'));
-  const mailbox = env.INVOICE_EMAIL;
   const client = new ImapFlow({
     host: env.INVOICE_HOST,
     port: Number(env.INVOICE_IMAP_PORT || 993),
@@ -259,42 +355,15 @@ async function round(env) {
     await ensureFolders(client);
     const lock = await client.getMailboxLock('INBOX');
     try {
-      const uids = (await client.search({ all: true }, { uid: true })) || [];
-      for (const uid of uids) {
-        const message = await client.fetchOne(String(uid), { source: true }, { uid: true });
-        if (!message || !message.source) continue;
-        const parsed = await simpleParser(message.source);
-        const from = (parsed.from && parsed.from.text) || '?';
-        const tenant = tenantOf(parsed, mailbox, tenants);
-        let folder;
-        let why;
-        let verified;
-        if (!tenant) {
-          folder = REFUSED_FOLDER;
-          why = 'no tenant in the address';
-        } else if (dmarcFailed(parsed)) {
-          folder = REFUSED_FOLDER;
-          why = 'DMARC fail';
-        } else if (markedAsSpam(parsed)) {
-          folder = REFUSED_FOLDER;
-          why = 'marked as spam';
-        } else if (!(verified = await checkSender(message.source, env)).ok) {
-          // a DNS failure (ok: null) is retried next round, a forged sender refused
-          folder = verified.ok === null ? null : REFUSED_FOLDER;
-          why = verified.why;
-        } else {
-          try {
-            const result = await postToTenant(tenants.get(tenant), tenantToken(env.MAIL_INBOX_SECRET, tenant), parsed, invoiceAttachments(parsed));
-            folder = folderFor(result.status);
-            why = `${result.status} ${String(result.detail).slice(0, 200)}`;
-          } catch (error) {
-            folder = null;
-            why = `error ${error.message}`;
-          }
-        }
-        log(`uid ${uid} from ${from} → ${tenant || '-'}: ${why} → ${folder || 'retry'}`);
-        if (folder) await client.messageMove(String(uid), folder, { uid: true });
-      }
+      await processInbox(client, {
+        env,
+        tenants,
+        mailbox: env.INVOICE_EMAIL,
+        parse: simpleParser,
+        check: checkSender,
+        post: postToTenant,
+        failures: roundFailures,
+      });
     } finally {
       lock.release();
     }
@@ -325,4 +394,20 @@ async function main(env = process.env) {
 
 if (require.main === module) main();
 
-module.exports = { tenantToken, readTenants, recipientAddresses, tenantOf, dmarcFailed, markedAsSpam, deliveryOf, senderVerified, invoiceAttachments, folderFor };
+module.exports = {
+  tenantToken,
+  readTenants,
+  recipientAddresses,
+  tenantOf,
+  dmarcFailed,
+  markedAsSpam,
+  deliveryOf,
+  senderVerified,
+  invoiceAttachments,
+  folderFor,
+  fromAddress,
+  decide,
+  processInbox,
+  MAX_MESSAGE_BYTES,
+  MAX_FAILURES,
+};

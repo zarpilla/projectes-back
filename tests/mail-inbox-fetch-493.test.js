@@ -7,7 +7,8 @@
  * Guards: the tenant comes from the factures+<t>@ / factures-<t>@ address and
  * must be in tenants.conf; logos and signatures are not sent as invoices; the
  * per-tenant token is the same as deploy/docker/mail-inbox-tokens.sh derives;
- * 4xx answers are filed as refused, 5xx are retried.
+ * 400/403/413 answers are filed as refused, any other error is retried; only
+ * the verified From address is sent; one bad message never blocks the rest.
  */
 const { execFileSync } = require('child_process');
 const { simpleParser } = require('mailparser');
@@ -94,11 +95,124 @@ test('DMARC fail in Authentication-Results is detected', async () => {
   expect(fetcher.dmarcFailed(await message())).toBe(false);
 });
 
-test('2xx imported, 4xx refused, 5xx retried', () => {
+test('2xx imported; 400/403/413 refused; the rest (a misconfigured tenant) retried', () => {
   expect(fetcher.folderFor(200)).toBe('Importats');
   expect(fetcher.folderFor(403)).toBe('Rebutjats');
   expect(fetcher.folderFor(400)).toBe('Rebutjats');
+  expect(fetcher.folderFor(413)).toBe('Rebutjats');
   expect(fetcher.folderFor(502)).toBe(null);
+  // review of 2026-12-16: a wrong token or a tenant pinned to an image without
+  // the route filed real invoices as refused, silently
+  expect(fetcher.folderFor(401)).toBe(null);
+  expect(fetcher.folderFor(404)).toBe(null);
+  expect(fetcher.folderFor(405)).toBe(null);
+});
+
+// Review of 2026-12-16: the tenant got the From header text and took the first
+// «<…>» in it, so «"Boss <boss@victim.cat>" <x@evil.com>», DKIM-signed by
+// evil.com, passed the check here and was boss@victim.cat there.
+describe('only the verified From address reaches the tenant', () => {
+  const raw = (from) =>
+    `Delivered-To: factures+saio@esstrapis.org\r\nFrom: ${from}\r\nTo: factures+saio@esstrapis.org\r\nSubject: f\r\n` +
+    'Message-ID: <m1@evil.com>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary="b1"\r\n\r\n' +
+    `--b1\r\nContent-Type: application/pdf; name="f.pdf"\r\nContent-Disposition: attachment; filename="f.pdf"\r\n` +
+    `Content-Transfer-Encoding: base64\r\n\r\n${Buffer.from('%PDF-1.4 x').toString('base64')}\r\n--b1--\r\n`;
+  const deps = (post) => ({
+    env: { MAIL_INBOX_SECRET: 's'.repeat(64) },
+    tenants: TENANTS,
+    mailbox: 'factures@esstrapis.org',
+    parse: simpleParser,
+    check: async () => ({ ok: true, why: 'DKIM' }),
+    post,
+  });
+
+  test.each([
+    ['"Boss <boss@victim.cat>" <x@evil.com>'],
+    ['=?utf-8?q?boss=40victim.cat_=3Cboss=40victim.cat=3E?= <x@evil.com>'],
+  ])('%s → x@evil.com', async (from) => {
+    const post = jest.fn(async () => ({ status: 403, detail: 'no' }));
+    const outcome = await fetcher.decide(Buffer.from(raw(from)), deps(post));
+    expect(post.mock.calls[0][4]).toBe('x@evil.com');
+    expect(outcome).toMatchObject({ folder: 'Rebutjats', tenant: 'saio' });
+  });
+
+  test('two From addresses: refused without asking the tenant', async () => {
+    const post = jest.fn();
+    const outcome = await fetcher.decide(Buffer.from(raw('a@coop.cat, b@coop.cat')), deps(post));
+    expect(post).not.toHaveBeenCalled();
+    expect(outcome).toMatchObject({ folder: 'Rebutjats', why: 'not exactly one From address' });
+  });
+
+  test('the tenant answer decides the folder; a network error is retried', async () => {
+    const ok = await fetcher.decide(Buffer.from(raw('Anna <anna@coop.cat>')), deps(async () => ({ status: 200, detail: '' })));
+    expect(ok.folder).toBe('Importats');
+    const down = await fetcher.decide(Buffer.from(raw('Anna <anna@coop.cat>')), deps(async () => { throw new Error('ECONNREFUSED'); }));
+    expect(down.folder).toBe(null);
+  });
+});
+
+// Review of 2026-12-16: an exception on one message (unparseable, too big for
+// the container's memory) stopped the round, and every round started again at
+// the same message: nothing after it was ever delivered.
+describe('one bad message never blocks the inbox', () => {
+  function imap(messages) {
+    const moves = [];
+    return {
+      moves,
+      search: async () => messages.map((m) => m.uid),
+      fetchOne: async (uid, query) => {
+        const m = messages.find((x) => String(x.uid) === uid);
+        if (query.size) return { size: m.size || 100 };
+        if (m.fetchError) throw new Error(m.fetchError);
+        return { source: Buffer.from(m.uid === 2 ? 'bad' : 'good') };
+      },
+      messageMove: async (uid, folder) => moves.push([Number(uid), folder]),
+    };
+  }
+  const deps = (failures) => ({
+    env: { MAIL_INBOX_SECRET: 's'.repeat(64) },
+    failures,
+    tenants: TENANTS,
+    mailbox: 'factures@esstrapis.org',
+    parse: async (source) => {
+      if (String(source) === 'bad') throw new Error('unparseable');
+      return { from: { value: [{ address: 'anna@coop.cat' }] }, headers: new Map([['delivered-to', 'factures+saio@esstrapis.org']]), attachments: [] };
+    },
+    check: async () => ({ ok: true }),
+    post: async () => ({ status: 200, detail: '' }),
+  });
+
+  test('the messages after a failing one are still delivered; it is refused after 3 rounds', async () => {
+    const failures = new Map();
+    const client = imap([{ uid: 1 }, { uid: 2 }, { uid: 3 }]);
+    await fetcher.processInbox(client, deps(failures));
+    expect(client.moves).toEqual([[1, 'Importats'], [3, 'Importats']]);
+    expect(failures.get(2)).toBe(1);
+
+    const again = imap([{ uid: 2 }]);
+    await fetcher.processInbox(again, deps(failures));
+    expect(again.moves).toEqual([]);
+    await fetcher.processInbox(again, deps(failures));
+    expect(again.moves).toEqual([[2, 'Rebutjats']]);
+    expect(failures.has(2)).toBe(false);
+  });
+
+  test('a message too big is refused without downloading it', async () => {
+    const client = imap([{ uid: 7, size: fetcher.MAX_MESSAGE_BYTES + 1, fetchError: 'downloaded!' }]);
+    await fetcher.processInbox(client, deps(new Map()));
+    expect(client.moves).toEqual([[7, 'Rebutjats']]);
+  });
+
+  test('a move that fails is logged and the next message goes on', async () => {
+    const client = imap([{ uid: 1 }, { uid: 3 }]);
+    const move = client.messageMove;
+    client.messageMove = async (uid, folder) => {
+      if (uid === '1') throw new Error('NO [TRYCREATE]');
+      return move(uid, folder);
+    };
+    await fetcher.processInbox(client, deps(new Map()));
+    expect(client.moves).toEqual([[3, 'Importats']]);
+  });
 });
 
 test('tenant token = the one mail-inbox-tokens.sh writes (same HMAC in Python)', () => {

@@ -149,8 +149,12 @@ to `http://127.0.0.1:<port>/api/invoice-inboxes/email` of the tenant in the
 address. The tenant checks the sender (its users, or «Remitents» in its
 settings), reads each PDF/photo with the invoice parser and files it in its
 inbox for review. In the mailbox, messages move to `Importats` or `Rebutjats`
-(no tenant, sender not allowed, no invoice attached); on a 5xx they stay in
-INBOX and are retried.
+(no tenant, not exactly one From address, sender not verified or not allowed,
+no invoice attached, over 30 MB). Any other answer of the tenant (401, 404/405
+of a tenant pinned to an older image, 5xx) leaves them in INBOX, retried every
+round and logged as `ERROR`: look at `docker logs esstrapis-mail-inbox`. A
+message that cannot be read three rounds in a row goes to `Rebutjats`; it never
+holds up the others. Only the verified From address is sent to the tenant.
 
 Setting it up: `./mail-inbox-setup.sh` does all of it (rerunnable), once the
 CI has deployed an image with `scripts/mail-inbox` and the new scripts are
@@ -167,7 +171,8 @@ copied here. By hand:
 
 A new tenant gets its token from `create-tenant.sh` (once `envs/_mail-inbox.env`
 exists); the service rereads `tenants.conf` every round. A tenant without
-`MAIL_INBOX_TOKEN` refuses the route (401): its e-mails go to `Rebutjats`.
+`MAIL_INBOX_TOKEN` refuses the route (401): its e-mails wait in INBOX (logged
+as `ERROR`) until it has one.
 
 Reading the invoices: a tenant uses its own «Lector de PDF» settings, else
 `INVOICE_PARSER_API_URL` / `INVOICE_PARSER_API_TOKEN` from its env. Put both in

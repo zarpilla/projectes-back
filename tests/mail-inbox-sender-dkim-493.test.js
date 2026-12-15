@@ -53,6 +53,30 @@ test('the delivering IP and HELO come from our provider own Received header', ()
   expect(deliveryOf('Subject: x\r\n\r\nbody', 'mail-node.dondominio.com')).toEqual({ sender: undefined });
 });
 
+// Review of 2026-12-16: the IP was the first «[ip]» of the line, and a sender
+// who said «HELO [<an IP the victim's SPF allows>]» chose it. The IP the
+// provider saw is the one in its parentheses.
+test('a bracketed HELO does not choose the IP checked by SPF', () => {
+  const head =
+    'Return-Path: <boss@victim.cat>\r\n' +
+    'Received: from [192.0.2.10] (unknown [198.51.100.1])\r\n\tby mail-node.dondominio.com (Postfix) with ESMTPS id 1\r\n\r\nbody';
+  expect(deliveryOf(head, 'mail-node.dondominio.com')).toEqual({ ip: '198.51.100.1', helo: '[192.0.2.10]', sender: 'boss@victim.cat' });
+});
+
+test('SPF with a forged HELO: the victim domain allows its own IP, not the real one → refused', async () => {
+  // victim.cat allows 192.0.2.10 only; the message really came from 198.51.100.1
+  const spfResolver = async (name, type) => {
+    if (type === 'TXT' && name === 'victim.cat') return [['v=spf1 ip4:192.0.2.10 -all']];
+    throw notFound(name);
+  };
+  const text =
+    'Return-Path: <boss@victim.cat>\r\n' +
+    'Received: from [192.0.2.10] (unknown [198.51.100.1])\r\n\tby mail-node.dondominio.com (Postfix) with ESMTPS id 1\r\n' +
+    message('Boss <boss@victim.cat>');
+  const result = await senderVerified(Buffer.from(text), { resolver: spfResolver });
+  expect(result.ok).toBe(false);
+});
+
 test('signed by the From domain: verified by DKIM', async () => {
   await expect(senderVerified(await signed(message()), { resolver })).resolves.toEqual({ ok: true, why: 'DKIM' });
 });

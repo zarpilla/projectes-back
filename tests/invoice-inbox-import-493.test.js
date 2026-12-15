@@ -12,10 +12,18 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-function tempFile(name, bytes = 2048) {
-  const filepath = path.join(os.tmpdir(), `inbox-test-${Date.now()}-${Math.random()}-${name}`);
-  fs.writeFileSync(filepath, Buffer.alloc(bytes, 1));
-  return { filepath, originalFilename: name, mimetype: 'application/pdf', size: bytes };
+// a file whose first bytes are those of its extension (PDF, JPEG), else plain text
+function content(name, bytes) {
+  const body = Buffer.alloc(bytes, 1);
+  if (/\.pdf$/i.test(name)) Buffer.from('%PDF-1.4\n').copy(body);
+  if (/\.jpe?g$/i.test(name)) Buffer.from([0xff, 0xd8, 0xff, 0xe0]).copy(body);
+  return body;
+}
+
+function tempFile(name, bytes = 2048, data) {
+  const filepath = path.join(os.tmpdir(), `inbox-test-${Date.now()}-${Math.random()}-${name.replace(/[/\\]/g, '_')}`);
+  fs.writeFileSync(filepath, data || content(name, bytes));
+  return { filepath, originalFilename: name, mimetype: 'application/pdf', size: data ? data.length : bytes };
 }
 
 function setup({ users = [], senders = '', projects = [], contacts = [], parser, existingRefs = [] } = {}) {
@@ -80,6 +88,19 @@ describe('sender', () => {
     expect(service.emailAddress('=?utf-8?Q?Jordi?= <Jordi@WebCoop.cat>')).toBe('jordi@webcoop.cat');
     expect(service.emailAddress('jordi@webcoop.cat')).toBe('jordi@webcoop.cat');
     expect(service.emailAddress('')).toBe('');
+  });
+
+  // Review of 2026-12-16: the first «<…>» was taken, the one a sender can put
+  // in the display name; the fetcher now sends only the verified address.
+  test('a display name holding another address does not count', async () => {
+    const { service, created } = setup({ users: [{ email: 'boss@victim.cat' }] });
+    expect(service.emailAddress('"Boss <boss@victim.cat>" <x@evil.com>')).toBe('x@evil.com');
+    expect(service.emailAddress('boss@victim.cat <x@evil.com>')).toBe('x@evil.com');
+    expect(service.emailAddress('a@coop.cat, b@coop.cat')).toBe('');
+    await expect(
+      service.importEmail({ from: '"Boss <boss@victim.cat>" <x@evil.com>', messageId: '<f1>', files: [tempFile('f.pdf')] })
+    ).rejects.toMatchObject({ name: 'ForbiddenError' });
+    expect(created).toHaveLength(0);
   });
 
   test('a user of the tenant, a listed address and a listed domain get in', async () => {
@@ -171,7 +192,7 @@ describe('importEmail', () => {
     const file = tempFile('a.pdf');
     const email = { from: 'anna@coop.cat', messageId: '<same@coop.cat>', files: [file] };
     await env.service.importEmail(email);
-    fs.writeFileSync(file.filepath, Buffer.alloc(2048, 1));
+    fs.writeFileSync(file.filepath, content('a.pdf', 2048));
     const again = await env.service.importEmail(email);
     expect(env.created).toHaveLength(1);
     expect(again).toMatchObject({ created: [], duplicates: [99] });
@@ -281,20 +302,71 @@ describe('«Torna a llegir»', () => {
   });
 });
 
+// Review of 2026-12-16: the type and the name came from the sender, so an HTML
+// or SVG page sent as «image/png» was stored and served as a page from /uploads.
+describe('the file is what its content says', () => {
+  test('a page named and declared as an image or PDF is not an invoice', async () => {
+    const { service, created } = setup({ users: [{ email: 'anna@coop.cat' }] });
+    const page = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>');
+    await expect(
+      service.importEmail({
+        from: 'anna@coop.cat',
+        messageId: '<x1>',
+        files: [{ ...tempFile('x.svg', 0, page), mimetype: 'image/png' }, { ...tempFile('y.html', 0, page), mimetype: 'application/pdf' }],
+      })
+    ).rejects.toMatchObject({ name: 'ValidationError' });
+    expect(created).toHaveLength(0);
+  });
+
+  test('a real PDF with a wrong name or type is stored as .pdf, application/pdf', async () => {
+    const { service, created, uploads } = setup({ users: [{ email: 'anna@coop.cat' }] });
+    await service.importEmail({
+      from: 'anna@coop.cat',
+      messageId: '<x2>',
+      files: [{ ...tempFile('factura.html', 0, content('a.pdf', 3000)), mimetype: 'text/html' }, { ...tempFile('../../foto', 0, content('b.jpg', 3000)), mimetype: 'application/octet-stream' }],
+    });
+    expect(created.map((c) => c.file_name)).toEqual(['factura.pdf', 'foto.jpg']);
+    expect(uploads[0]).toMatchObject({ originalFilename: 'factura.pdf', mimetype: 'application/pdf' });
+    expect(uploads[1]).toMatchObject({ originalFilename: 'foto.jpg', mimetype: 'image/jpeg' });
+  });
+
+  test('sniffType knows PDF, JPEG, PNG, WebP and HEIC by their first bytes', () => {
+    const { service } = setup();
+    expect(service.sniffType(Buffer.from('%PDF-1.7'))).toBe('application/pdf');
+    expect(service.sniffType(Buffer.from([0xff, 0xd8, 0xff, 0xdb]))).toBe('image/jpeg');
+    expect(service.sniffType(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).toBe('image/png');
+    expect(service.sniffType(Buffer.from('RIFF\0\0\0\0WEBPVP8 '))).toBe('image/webp');
+    expect(service.sniffType(Buffer.from('\0\0\0\x18ftypheic'))).toBe('image/heic');
+    expect(service.sniffType(Buffer.from('<html>'))).toBe(null);
+  });
+});
+
+// Review of 2026-12-16: without a Message-ID every retry got a random ref, so a
+// retry after a timeout imported the invoice again.
+test('an e-mail without Message-ID sent twice is imported once', async () => {
+  const env = setup({ users: [{ email: 'anna@coop.cat' }] });
+  const email = () => ({ from: 'anna@coop.cat', subject: 'f', date: '2026-12-15T10:00:00Z', files: [tempFile('a.pdf')] });
+  await env.service.importEmail(email());
+  const again = await env.service.importEmail(email());
+  expect(env.created).toHaveLength(1);
+  expect(again.duplicates).toEqual([99]);
+});
+
 describe('dietes i despeses', () => {
   test('«tipus: …» in the body says what to make of it; an invoice by default', () => {
     const { service } = setup();
-    expect(service.kindFromText('Hola\ntipus: dieta\n')).toBe('diet');
+    // a diet ticket (a meal) is an expense: the app's diets are mileage only (2026-12-16)
+    expect(service.kindFromText('Hola\ntipus: dieta\n')).toBe('expense');
     expect(service.kindFromText('Tipus = Despesa')).toBe('expense');
     expect(service.kindFromText('tipus: factura')).toBe('invoice');
     expect(service.kindFromText('tipus: altres')).toBe('invoice');
     expect(service.kindFromText('')).toBe('invoice');
   });
 
-  test('the item keeps the kind and the user who sent it (whose diet it is)', async () => {
+  test('the item keeps the kind and the user who sent it; «tipus: dieta» is an expense', async () => {
     const { service, created } = setup({ users: [{ id: 12, email: 'anna@coop.cat' }] });
-    await service.importEmail({ from: 'anna@coop.cat', text: 'tipus: dieta', messageId: '<d1>', files: [tempFile('km.pdf')] });
-    expect(created[0]).toMatchObject({ kind: 'diet', sender_user_id: 12 });
+    await service.importEmail({ from: 'anna@coop.cat', text: 'tipus: dieta', messageId: '<d1>', files: [tempFile('dinar.pdf')] });
+    expect(created[0]).toMatchObject({ kind: 'expense', sender_user_id: 12 });
   });
 
   test('a listed sender who is not a user: no user', async () => {
