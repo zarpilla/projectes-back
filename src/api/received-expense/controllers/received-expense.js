@@ -46,7 +46,7 @@ module.exports = createCoreController('api::received-expense.received-expense', 
 
   /**
    * POST /api/received-expenses/upload
-   * Parses the uploaded PDF via the Z.ai invoice-parser (shared with received-invoice).
+   * Parses the uploaded PDF or photo via the Z.ai invoice-parser (shared with received-invoice).
    */
   async upload(ctx) {
     return proxyUpload(strapi, ctx);

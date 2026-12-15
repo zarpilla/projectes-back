@@ -13,8 +13,23 @@ const { checkBaseUrl, outboundAxiosOptions, upstreamError } = require('./outboun
 const FormData = require('form-data');
 const { getMe } = require('./me-settings');
 
+// What the parser reads: PDFs and phone photos (issues/494). The parser looks
+// at the bytes itself; this only picks the right upload and labels it.
+const KINDS = {
+  pdf: { ext: /\.pdf$/, types: ['application/pdf'], filename: 'invoice.pdf', contentType: 'application/pdf' },
+  jpeg: { ext: /\.jpe?g$/, types: ['image/jpeg', 'image/jpg', 'image/pjpeg'], filename: 'invoice.jpg', contentType: 'image/jpeg' },
+  png: { ext: /\.png$/, types: ['image/png'], filename: 'invoice.png', contentType: 'image/png' },
+};
+
+function fileKind(file) {
+  if (!file) return null;
+  const name = (file.originalFilename || '').toLowerCase();
+  const type = (file.mimetype || '').toLowerCase();
+  return Object.keys(KINDS).find((k) => KINDS[k].types.includes(type) || KINDS[k].ext.test(name)) || null;
+}
+
 // koa-body 6 / formidable 2 file: filepath, originalFilename, mimetype (issues/406)
-async function readUploadedPdfBuffer(ctx) {
+async function readUploadedFile(ctx) {
   const files = ctx.request && ctx.request.files;
   if (files) {
     const candidates = [];
@@ -23,23 +38,16 @@ async function readUploadedPdfBuffer(ctx) {
       if (Array.isArray(value)) candidates.push(...value);
       else candidates.push(value);
     });
-    const file = candidates.find((f) => isPdf(f)) || candidates[0];
+    const file = candidates.find((f) => fileKind(f) === 'pdf') || candidates.find((f) => fileKind(f)) || candidates[0];
     if (file && file.filepath) {
       const buffer = fs.readFileSync(file.filepath);
-      cleanupTempFile(file.filepath);
-      return buffer;
+      candidates.forEach((f) => cleanupTempFile(f && f.filepath));
+      return { buffer, kind: fileKind(file) };
     }
   }
-  if (ctx.request?.body && Buffer.isBuffer(ctx.request.body)) return ctx.request.body;
-  if (ctx.req?.body && Buffer.isBuffer(ctx.req.body)) return ctx.req.body;
+  if (ctx.request?.body && Buffer.isBuffer(ctx.request.body)) return { buffer: ctx.request.body, kind: null };
+  if (ctx.req?.body && Buffer.isBuffer(ctx.req.body)) return { buffer: ctx.req.body, kind: null };
   return null;
-}
-
-function isPdf(file) {
-  if (!file) return false;
-  const name = (file.originalFilename || '').toLowerCase();
-  const type = (file.mimetype || '').toLowerCase();
-  return name.endsWith('.pdf') || type === 'application/pdf';
 }
 
 function cleanupTempFile(filePath) {
@@ -51,16 +59,16 @@ function cleanupTempFile(filePath) {
 }
 
 /**
- * Forwards an uploaded PDF to the Z.ai invoice-parser service configured on `me`.
+ * Forwards an uploaded PDF or photo to the Z.ai invoice-parser service configured on `me`.
  * @param {object} strapi
  * @param {object} ctx
  * @returns the parsed JSON from the parser service, or a ctx error response.
  */
 async function proxyUpload(strapi, ctx) {
   try {
-    const pdfBuffer = await readUploadedPdfBuffer(ctx);
-    if (!pdfBuffer || !pdfBuffer.length) {
-      return ctx.badRequest('No PDF file was provided.');
+    const upload = await readUploadedFile(ctx);
+    if (!upload || !upload.buffer || !upload.buffer.length) {
+      return ctx.badRequest('No PDF or photo was provided.');
     }
 
     const meSettings = await getMe();
@@ -71,7 +79,9 @@ async function proxyUpload(strapi, ctx) {
     // an admin-configured URL: https and public addresses only (issues/378)
     const baseUrl = checkBaseUrl(meSettings.invoice_parser_api_url);
     const form = new FormData();
-    form.append('file', pdfBuffer, { filename: 'invoice.pdf', contentType: 'application/pdf' });
+    // unknown kinds go on as a PDF, as before: the parser tells them apart by their bytes
+    const { filename, contentType } = KINDS[upload.kind] || KINDS.pdf;
+    form.append('file', upload.buffer, { filename, contentType });
     // the tenant is the customer: the parser must never return it as the vendor
     if (meSettings.name) form.append('customer_name', String(meSettings.name));
     if (meSettings.nif) form.append('customer_tax_id', String(meSettings.nif));
@@ -86,7 +96,7 @@ async function proxyUpload(strapi, ctx) {
     });
     return response.data;
   } catch (error) {
-    return upstreamError(ctx, error, 'invoice-parser upload', 'Failed to process the invoice PDF.');
+    return upstreamError(ctx, error, 'invoice-parser upload', 'Failed to process the invoice file.');
   }
 }
 

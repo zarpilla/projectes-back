@@ -45,7 +45,7 @@ module.exports = createCoreController('api::received-invoice.received-invoice', 
 
   /**
    * POST /api/received-invoices/upload
-   * Forwards the uploaded PDF to the standalone Z.ai invoice-parser service
+   * Forwards the uploaded PDF or photo (JPG/PNG, issues/494) to the standalone Z.ai invoice-parser service
    * and returns the structured JSON. URL/token configured on the `me` record.
    */
   async upload(ctx) {
