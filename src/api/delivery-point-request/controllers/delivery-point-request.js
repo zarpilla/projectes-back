@@ -81,7 +81,26 @@ function archiveFilter(archived) {
   return archived ? { archived: { $eq: true } } : { $or: [{ archived: { $eq: false } }, { archived: { $null: true } }] };
 }
 
+/**
+ * The requests nobody decided yet (approved or rejected), archived or not: a
+ * request asked before issues/357, seguiment and answered then counts as
+ * decided. Each request counts once.
+ */
+const PENDING = { $or: [{ answered: { $eq: false } }, { answered: { $null: true } }] };
+
 module.exports = createCoreController(UID, () => ({
+  /**
+   * GET /delivery-point-requests/pending → `{ count }` (issues/490, Joel): the
+   * red counter next to «Poblacions i rutes» for the office until each request
+   * is approved or rejected. Somebody who doesn't decide them gets 0.
+   */
+  async pending(ctx) {
+    const user = ctx.state.user;
+    if (!user || !(await seesAll(user.id))) return { count: 0 };
+    const count = await strapi.db.query(UID).count({ where: PENDING });
+    return { count };
+  },
+
   async find(ctx) {
     const archivedParam = ctx.query && ctx.query._archived;
     if (ctx.query) delete ctx.query._archived;
@@ -145,3 +164,4 @@ module.exports = createCoreController(UID, () => ({
 module.exports.missingFields = missingFields;
 module.exports.officeChanges = officeChanges;
 module.exports.archiveFilter = archiveFilter;
+module.exports.PENDING = PENDING;
