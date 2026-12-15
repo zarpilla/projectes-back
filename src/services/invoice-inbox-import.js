@@ -18,6 +18,8 @@
  *   configured; the vendor is matched by NIF, then by name, as the form does;
  * - a line `projecte: 2026-001` in the body suggests the project (the code in
  *   brackets of a numbered project, or its whole name);
+ * - a line `tipus: dieta` / `tipus: despesa` suggests what to make of it
+ *   (default: a received invoice); a diet is for the user who sent it;
  * - the same e-mail sent twice (same Message-ID and file) is imported once.
  */
 const crypto = require('crypto');
@@ -62,15 +64,29 @@ function listedSender(address, list) {
   return list.some((entry) => (entry.startsWith('@') ? entry === domain : entry === address));
 }
 
-async function senderAllowed(address, me) {
-  if (!address) return false;
-  if (listedSender(address, senderList(me && me.invoice_inbox_senders))) return true;
+/** The tenant's user with this address (not blocked), or null. */
+async function senderUser(address) {
+  if (!address) return null;
   const users = await strapi.db.query('plugin::users-permissions.user').findMany({
     where: { email: { $eqi: address }, blocked: { $ne: true } },
     select: ['id'],
     limit: 1,
   });
-  return users.length > 0;
+  return users[0] || null;
+}
+
+async function senderAllowed(address, me) {
+  if (!address) return false;
+  if (listedSender(address, senderList(me && me.invoice_inbox_senders))) return true;
+  return Boolean(await senderUser(address));
+}
+
+const KINDS = { factura: 'invoice', despesa: 'expense', dieta: 'diet', diet: 'diet', expense: 'expense', invoice: 'invoice' };
+
+/** «tipus: dieta» (or despesa, factura) in the body → diet / expense / invoice. */
+function kindFromText(text) {
+  const match = String(text || '').match(/^[ \t>]*tipus[ \t]*[:=][ \t]*([a-zà-ú]+)/im);
+  return (match && KINDS[match[1].toLowerCase()]) || 'invoice';
 }
 
 /** «projecte: 2026-001» (or «projecte=…», any case) in the body → «2026-001». */
@@ -149,6 +165,8 @@ async function importEmail(email) {
     throw refused(`Remitent no autoritzat: ${from || '(cap)'}`);
   }
 
+  const user = await senderUser(from);
+  const kind = kindFromText(email.text);
   const files = (email.files || [])
     .map((file) => ({ file, type: invoiceFileType(file) }))
     .filter(({ file, type }) => type && file.filepath && file.size > 0 && file.size <= MAX_FILE_BYTES)
@@ -196,8 +214,10 @@ async function importEmail(email) {
     const item = await strapi.db.query(INBOX).create({
       data: {
         state: 'pending',
+        kind,
         message_ref: ref,
         from_email: from,
+        sender_user_id: user ? user.id : null,
         subject: String(email.subject || '').slice(0, 250),
         body_text: String(email.text || '').slice(0, BODY_CHARS),
         received_at: receivedAt,
@@ -291,6 +311,8 @@ module.exports = {
   senderList,
   listedSender,
   senderAllowed,
+  senderUser,
+  kindFromText,
   projectCodeFromText,
   findProjectByCode,
   matchVendorContact,

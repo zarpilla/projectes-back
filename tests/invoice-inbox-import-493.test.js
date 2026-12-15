@@ -31,7 +31,7 @@ function setup({ users = [], senders = '', projects = [], contacts = [], parser,
   const queries = {
     'plugin::users-permissions.user': {
       findMany: jest.fn(async ({ where }) =>
-        users.filter((u) => u.email.toLowerCase() === where.email.$eqi.toLowerCase() && !u.blocked)
+        users.filter((u) => u.email.toLowerCase() === where.email.$eqi.toLowerCase() && !u.blocked).map((u) => ({ id: u.id || 1, ...u }))
       ),
     },
     'api::project.project': {
@@ -278,5 +278,28 @@ describe('«Torna a llegir»', () => {
     const { service, queries } = setup();
     queries['api::invoice-inbox.invoice-inbox'].findOne = jest.fn(async () => ({ id: 4, state: 'done' }));
     await expect(service.reparseItem(4)).rejects.toMatchObject({ name: 'ValidationError' });
+  });
+});
+
+describe('dietes i despeses', () => {
+  test('«tipus: …» in the body says what to make of it; an invoice by default', () => {
+    const { service } = setup();
+    expect(service.kindFromText('Hola\ntipus: dieta\n')).toBe('diet');
+    expect(service.kindFromText('Tipus = Despesa')).toBe('expense');
+    expect(service.kindFromText('tipus: factura')).toBe('invoice');
+    expect(service.kindFromText('tipus: altres')).toBe('invoice');
+    expect(service.kindFromText('')).toBe('invoice');
+  });
+
+  test('the item keeps the kind and the user who sent it (whose diet it is)', async () => {
+    const { service, created } = setup({ users: [{ id: 12, email: 'anna@coop.cat' }] });
+    await service.importEmail({ from: 'anna@coop.cat', text: 'tipus: dieta', messageId: '<d1>', files: [tempFile('km.pdf')] });
+    expect(created[0]).toMatchObject({ kind: 'diet', sender_user_id: 12 });
+  });
+
+  test('a listed sender who is not a user: no user', async () => {
+    const { service, created } = setup({ senders: '@gestoria.cat' });
+    await service.importEmail({ from: 'g@gestoria.cat', messageId: '<d2>', files: [tempFile('f.pdf')] });
+    expect(created[0]).toMatchObject({ kind: 'invoice', sender_user_id: null });
   });
 });

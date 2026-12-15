@@ -5,7 +5,7 @@
     "singularName": "invoice-inbox",
     "pluralName": "invoice-inboxes",
     "displayName": "Invoice Inbox",
-    "description": "Received invoices sent by email, waiting to be reviewed (issues/493)"
+    "description": "Received invoices, expenses and diets sent by email, waiting to be reviewed (issues/493)"
   },
   "options": {
     "draftAndPublish": false
@@ -14,8 +14,21 @@
   "attributes": {
     "state": {
       "type": "enumeration",
-      "enum": ["pending", "done", "discarded"],
+      "enum": [
+        "pending",
+        "done",
+        "discarded"
+      ],
       "default": "pending"
+    },
+    "kind": {
+      "type": "enumeration",
+      "enum": [
+        "invoice",
+        "expense",
+        "diet"
+      ],
+      "default": "invoice"
     },
     "message_ref": {
       "type": "string",
@@ -23,6 +36,9 @@
     },
     "from_email": {
       "type": "string"
+    },
+    "sender_user_id": {
+      "type": "integer"
     },
     "subject": {
       "type": "string"
@@ -40,7 +56,10 @@
       "type": "media",
       "multiple": false,
       "relation": "oneToOne",
-      "allowedTypes": ["images", "files"]
+      "allowedTypes": [
+        "images",
+        "files"
+      ]
     },
     "parsed": {
       "type": "json"
@@ -65,6 +84,11 @@
       "type": "relation",
       "relation": "oneToOne",
       "target": "api::received-invoice.received-invoice"
+    },
+    "received_expense": {
+      "type": "relation",
+      "relation": "oneToOne",
+      "target": "api::received-expense.received-expense"
     }
   }
 }
