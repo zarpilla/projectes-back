@@ -191,6 +191,8 @@ async function importSeedPermissions() {
       'updatePaymentMethod',
     ],
     'received-invoice': ['create', 'find', 'list', 'findBasic', 'findOne', 'update', 'delete', 'upload'],
+    // issues/493: the inbox of invoices sent by e-mail (full access only, as received-invoice)
+    'invoice-inbox': ['find', 'findOne', 'update', 'delete'],
     // Read-only: rows are written by services/change-log.js (issues/001).
     // `history`: one record's page for the forms (issues/161); like find, only
     // `projects`/`admin` pass the app permissions (not in app-access-rules).

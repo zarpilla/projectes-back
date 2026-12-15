@@ -1,0 +1,70 @@
+{
+  "kind": "collectionType",
+  "collectionName": "invoice_inboxes",
+  "info": {
+    "singularName": "invoice-inbox",
+    "pluralName": "invoice-inboxes",
+    "displayName": "Invoice Inbox",
+    "description": "Received invoices sent by email, waiting to be reviewed (issues/493)"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "state": {
+      "type": "enumeration",
+      "enum": ["pending", "done", "discarded"],
+      "default": "pending"
+    },
+    "message_ref": {
+      "type": "string",
+      "private": true
+    },
+    "from_email": {
+      "type": "string"
+    },
+    "subject": {
+      "type": "string"
+    },
+    "body_text": {
+      "type": "text"
+    },
+    "received_at": {
+      "type": "datetime"
+    },
+    "file_name": {
+      "type": "string"
+    },
+    "file": {
+      "type": "media",
+      "multiple": false,
+      "relation": "oneToOne",
+      "allowedTypes": ["images", "files"]
+    },
+    "parsed": {
+      "type": "json"
+    },
+    "parse_error": {
+      "type": "string"
+    },
+    "project_code": {
+      "type": "string"
+    },
+    "contact": {
+      "type": "relation",
+      "relation": "oneToOne",
+      "target": "api::contact.contact"
+    },
+    "project": {
+      "type": "relation",
+      "relation": "oneToOne",
+      "target": "api::project.project"
+    },
+    "received_invoice": {
+      "type": "relation",
+      "relation": "oneToOne",
+      "target": "api::received-invoice.received-invoice"
+    }
+  }
+}

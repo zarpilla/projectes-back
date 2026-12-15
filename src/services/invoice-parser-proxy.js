@@ -51,6 +51,38 @@ function cleanupTempFile(filePath) {
 }
 
 /**
+ * Sends one invoice file to the invoice-parser service configured on `me` and
+ * returns its JSON. Throws when the parser is not configured or fails.
+ * Used by the form upload below and by the e-mail inbox (issues/493).
+ */
+async function parseInvoiceFile(buffer, { filename = 'invoice.pdf', contentType = 'application/pdf', me } = {}) {
+  const meSettings = me || (await getMe());
+  if (!meSettings?.invoice_parser_api_url || !meSettings?.invoice_parser_api_token) {
+    const error = new Error('Invoice parser API is not configured');
+    error.notConfigured = true;
+    throw error;
+  }
+
+  // an admin-configured URL: https and public addresses only (issues/378)
+  const baseUrl = checkBaseUrl(meSettings.invoice_parser_api_url);
+  const form = new FormData();
+  form.append('file', buffer, { filename, contentType });
+  // the tenant is the customer: the parser must never return it as the vendor
+  if (meSettings.name) form.append('customer_name', String(meSettings.name));
+  if (meSettings.nif) form.append('customer_tax_id', String(meSettings.nif));
+
+  const response = await axios.post(`${baseUrl}/api/parse`, form, {
+    headers: { 'X-API-Key': decryptSecret(meSettings.invoice_parser_api_token), ...form.getHeaders() },
+    maxContentLength: Infinity,
+    maxBodyLength: Infinity,
+    responseType: 'json',
+    timeout: 120000,
+    ...outboundAxiosOptions(),
+  });
+  return response.data;
+}
+
+/**
  * Forwards an uploaded PDF to the Z.ai invoice-parser service configured on `me`.
  * @param {object} strapi
  * @param {object} ctx
@@ -62,32 +94,11 @@ async function proxyUpload(strapi, ctx) {
     if (!pdfBuffer || !pdfBuffer.length) {
       return ctx.badRequest('No PDF file was provided.');
     }
-
-    const meSettings = await getMe();
-    if (!meSettings?.invoice_parser_api_url || !meSettings?.invoice_parser_api_token) {
-      return ctx.badRequest('Invoice parser API is not configured');
-    }
-
-    // an admin-configured URL: https and public addresses only (issues/378)
-    const baseUrl = checkBaseUrl(meSettings.invoice_parser_api_url);
-    const form = new FormData();
-    form.append('file', pdfBuffer, { filename: 'invoice.pdf', contentType: 'application/pdf' });
-    // the tenant is the customer: the parser must never return it as the vendor
-    if (meSettings.name) form.append('customer_name', String(meSettings.name));
-    if (meSettings.nif) form.append('customer_tax_id', String(meSettings.nif));
-
-    const response = await axios.post(`${baseUrl}/api/parse`, form, {
-      headers: { 'X-API-Key': decryptSecret(meSettings.invoice_parser_api_token), ...form.getHeaders() },
-      maxContentLength: Infinity,
-      maxBodyLength: Infinity,
-      responseType: 'json',
-      timeout: 120000,
-      ...outboundAxiosOptions(),
-    });
-    return response.data;
+    return await parseInvoiceFile(pdfBuffer);
   } catch (error) {
+    if (error.notConfigured) return ctx.badRequest(error.message);
     return upstreamError(ctx, error, 'invoice-parser upload', 'Failed to process the invoice PDF.');
   }
 }
 
-module.exports = { proxyUpload };
+module.exports = { proxyUpload, parseInvoiceFile };

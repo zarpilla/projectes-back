@@ -203,6 +203,9 @@
       "type": "string",
       "private": true
     },
+    "invoice_inbox_senders": {
+      "type": "text"
+    },
     "aeat_activity": {
       "type": "string"
     },

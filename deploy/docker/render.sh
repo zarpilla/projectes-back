@@ -80,6 +80,29 @@ YAML
 YAML
     done
   done
+  # issues/493: reads factures@esstrapis.org and hands each e-mail to its
+  # tenant (scripts/mail-inbox/fetch.js). Only once mail-inbox-tokens.sh made
+  # its env. deploy.sh recreates it on the new image.
+  if [ -f envs/_mail-inbox.env ]; then
+    cat <<'YAML'
+
+  mail-inbox:
+    image: webcoop/esstrapis-back:${BACK_TAG:-v5}
+    container_name: esstrapis-mail-inbox
+    restart: unless-stopped
+    network_mode: host
+    mem_limit: 256m
+    env_file: envs/_mail-inbox.env
+    command: ["node", "scripts/mail-inbox/fetch.js"]
+    healthcheck:
+      disable: true
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+    volumes:
+      - ./tenants.conf:/opt/app/tenants.conf:ro
+YAML
+  fi
   printf '\nvolumes:\n  caddy-data:\n  caddy-config:\n'
 } > docker-compose.yml.new && mv docker-compose.yml.new docker-compose.yml
 
