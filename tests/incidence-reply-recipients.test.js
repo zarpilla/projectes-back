@@ -81,6 +81,8 @@ async function update({ lifecycles, updater }, userId) {
   await lifecycles.beforeUpdate(event);
   updater.setCurrentUserId(userId);
   await lifecycles.afterUpdate(event);
+  // the e-mail goes out after the save (services/after-commit)
+  await require(path.join(__dirname, '..', 'src', 'services', 'after-commit')).whenIdle();
 }
 
 const sorted = (list) => [...list].sort();
