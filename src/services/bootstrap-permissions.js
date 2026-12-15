@@ -287,6 +287,8 @@ async function importSeedPermissions() {
     // the automatic monthly invoicing and the members' notices (issues/430)
     'auto-invoicing-run': ['find', 'findOne', 'status', 'preview', 'runNow', 'quarterProject', 'createQuarterProject'],
     'member-notice': ['find', 'update'],
+    // «Impuls comercialització» (issues/489): writes office-only (app-access-rules + controller)
+    'commercial-impulse': ['settings', 'updateSettings', 'points'],
     city: ['find', 'findOne', 'create', 'update', 'delete', 'postcodes'],
     // update: the time slot of a town in a route (issues/314)
     'city-route': ['find', 'findOne', 'create', 'update', 'delete', 'basic'],
