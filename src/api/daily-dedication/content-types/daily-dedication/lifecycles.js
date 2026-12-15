@@ -34,6 +34,15 @@ function refuseInvalid(data, current = {}) {
   if (payments !== null && payments !== undefined && payments !== '' && ![12, 14].includes(Number(payments))) {
     throw new ApplicationError('Les pagues han de ser 12 o 14');
   }
+  // retribució flexible (issues/480)
+  const flexible = data.flexible_amount;
+  if (flexible !== null && flexible !== undefined && flexible !== '' && !(Number(flexible) >= 0)) {
+    throw new ApplicationError("L'import de retribució flexible ha de ser 0 o més");
+  }
+  const exempt = data.pct_flexible_exempt;
+  if (exempt !== null && exempt !== undefined && exempt !== '' && !(Number(exempt) >= 0 && Number(exempt) <= 100)) {
+    throw new ApplicationError("El % exempt d'IRPF ha de ser entre 0 i 100");
+  }
 }
 
 // event.state is shared between a query's before and after hooks

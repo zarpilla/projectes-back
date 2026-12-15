@@ -14,6 +14,7 @@ const { expenseList, PAYROLL } = require('../../../services/expense-lists');
 const { adaptCtxQuery } = require('../../../services/query-adapter');
 const { monthSalary, extraPay, salaryPeriodOn } = require('../../../services/payroll-salary');
 const { loadPaymentsSettings, periodPayments } = require('../../../services/payments');
+const { flexiblePayroll } = require('../../../services/flexible-pay');
 
 // The advance of a month (or its extra payment, issues/474) as Bestretes
 // «Crea» saves it. An extra payment carries no fixed SS quota (it's monthly).
@@ -40,6 +41,10 @@ function payrollData({ year, m, monthId, yearId, userId, total, dedication, emit
     other_base: dedication.pct_other ? (total * dedication.pct_other) / 100 : 0,
     other_date: nextMonthEnd,
   };
+  // «Retribució flexible» (issues/480): its part pays less IRPF; an ordinary
+  // period's advance stays as it was
+  const flexible = flexiblePayroll(total, dedication);
+  if (flexible) Object.assign(payroll, flexible);
   payroll.net_base = parseFloat(payroll.total) - parseFloat(payroll.irpf_base) - parseFloat(payroll.other_base);
   payroll.total = parseFloat(payroll.total) + parseFloat(payroll.ss_base || 0);
   return payroll;
