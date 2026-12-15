@@ -152,7 +152,9 @@ inbox for review. In the mailbox, messages move to `Importats` or `Rebutjats`
 (no tenant, sender not allowed, no invoice attached); on a 5xx they stay in
 INBOX and are retried.
 
-Setting it up:
+Setting it up: `./mail-inbox-setup.sh` does all of it (rerunnable), once the
+CI has deployed an image with `scripts/mail-inbox` and the new scripts are
+copied here. By hand:
 
 1. `./mail-inbox-tokens.sh --all`: creates `envs/_mail-inbox.env` (mode 600,
    with a new master key `MAIL_INBOX_SECRET`) and writes each tenant's own
