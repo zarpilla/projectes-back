@@ -13,16 +13,15 @@ const updater = require('../../utils/updater');
 const { getMe, getFrontUrl } = require('../../../../services/me-settings');
 // what members write goes into the office's mail as text, not HTML (issues/383)
 const { escapeHtml: esc } = require('../../../../services/email-body');
+// sent after the commit, not awaited: a slow SMTP server held the save
+const afterCommit = require('../../../../services/after-commit');
 
 const INCIDENCE = 'api::incidence.incidence';
 
 module.exports = {
   async afterCreate(event) {
-    try {
-      await sendIncidenceEmail(event.result, 'created');
-    } catch (error) {
-      console.error('Error sending incidence creation email:', error);
-    }
+    const incidence = event.result;
+    afterCommit(() => sendIncidenceEmail(incidence, 'created'), 'incidence creation email');
   },
   // How many replies the incidence had, to tell in afterUpdate whether this
   // update added one (issues/154).
@@ -43,11 +42,11 @@ module.exports = {
   async afterUpdate(event) {
     const currentUserId = updater.consumeCurrentUserId();
     const replyCount = event.state ? event.state.replyCount : undefined;
-    try {
-      await sendIncidenceEmail(event.result, 'updated', currentUserId, replyCount);
-    } catch (error) {
-      console.error('Error sending incidence update email:', error);
-    }
+    const incidence = event.result;
+    afterCommit(
+      () => sendIncidenceEmail(incidence, 'updated', currentUserId, replyCount),
+      'incidence update email',
+    );
   },
 };
 
