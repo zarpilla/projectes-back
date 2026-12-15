@@ -66,6 +66,19 @@
       "type": "integer",
       "min": 12,
       "max": 14
+    },
+    "remuneration": {
+      "type": "enumeration",
+      "enum": [
+        "ordinaria",
+        "flexible"
+      ]
+    },
+    "flexible_amount": {
+      "type": "decimal"
+    },
+    "pct_flexible_exempt": {
+      "type": "decimal"
     }
   }
 }

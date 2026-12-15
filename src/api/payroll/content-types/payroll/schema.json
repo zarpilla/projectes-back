@@ -85,6 +85,9 @@
     "extra": {
       "type": "boolean",
       "default": false
+    },
+    "flexible_base": {
+      "type": "decimal"
     }
   }
 }

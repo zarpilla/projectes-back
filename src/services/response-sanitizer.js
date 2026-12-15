@@ -57,6 +57,9 @@ const DEDICATION_SALARY_FIELDS = [
   'pct_irpf',
   'pct_other',
   'pct_quota',
+  'remuneration',
+  'flexible_amount',
+  'pct_flexible_exempt',
 ];
 
 // A project's money, internal notes and the documents that carry amounts.
