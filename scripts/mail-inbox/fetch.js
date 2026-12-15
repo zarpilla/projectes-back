@@ -14,7 +14,8 @@
  * set by deploy/docker/mail-inbox-tokens.sh). Then:
  *   2xx                      → moved to «Importats»
  *   4xx, unknown tenant,
- *   DMARC fail               → moved to «Rebutjats» (logged, no reply: the
+ *   marked as spam,
+ *   sender not verified      → moved to «Rebutjats» (logged, no reply: the
  *                              sender may be forged)
  *   5xx, network error       → left in INBOX, tried again next round
  *
@@ -23,7 +24,16 @@
  *   INVOICE_HOST (IMAP server), INVOICE_IMAP_PORT (993), INVOICE_EMAIL (the
  *   mailbox address and IMAP user), INVOICE_EMAIL_PASSWORD, MAIL_INBOX_SECRET,
  *   MAIL_INBOX_TENANTS_CONF (/opt/app/tenants.conf),
- *   MAIL_INBOX_INTERVAL seconds between rounds (300), MAIL_INBOX_ONCE=1 = one round.
+ *   MAIL_INBOX_INTERVAL seconds between rounds (300), MAIL_INBOX_ONCE=1 = one round,
+ *   MAIL_INBOX_MX the provider's receiving server, as in its Received header
+ *   (mail-node.dondominio.com), MAIL_INBOX_VERIFY_SENDER=0 to skip the check.
+ *
+ * Sender check (senderVerified): the tenant trusts the From address (its users,
+ * its listed senders), so From must be the real one: a DKIM signature or an SPF
+ * pass aligned with the From domain (as DMARC defines it), checked here with
+ * mailauth because DonDominio adds no Authentication-Results. SPF uses the IP
+ * that delivered the message to MAIL_INBOX_MX, read from that server's own
+ * Received header (the only one we can trust).
  */
 const crypto = require('crypto');
 const fs = require('fs');
@@ -86,6 +96,71 @@ function tenantOf(parsed, mailbox, tenants) {
     if (match && tenants.has(match[1])) found.add(match[1]);
   });
   return found.size === 1 ? [...found][0] : null;
+}
+
+/**
+ * Who delivered the message to our provider: the Received header written by
+ * MAIL_INBOX_MX («from <helo> (<name> [<ip>]) ... by <mx>»), and the envelope
+ * sender from Return-Path. Headers above it can be forged by anyone.
+ */
+function deliveryOf(source, mx) {
+  const text = Buffer.isBuffer(source) ? source.toString('utf8', 0, Math.min(source.length, 200000)) : String(source);
+  const head = text.split(/\r?\n\r?\n/)[0];
+  const received = (head.match(/^Received:[^\n]*(?:\r?\n[ \t][^\n]*)*/gim) || []).map((h) => h.replace(/\s+/g, ' '));
+  const ours = received.find((h) => h.toLowerCase().includes(`by ${String(mx).toLowerCase()} `));
+  const sender = (head.match(/^Return-Path:\s*<([^>]*)>/im) || [])[1];
+  if (!ours) return { sender };
+  const ip = (ours.match(/\[(?:IPv6:)?([0-9a-f.:]+)\]/i) || [])[1];
+  const helo = (ours.match(/^Received: from (\S+)/i) || [])[1];
+  return { ip, helo, sender };
+}
+
+/**
+ * DKIM or SPF pass, aligned with the From domain. `authenticate` is mailauth's
+ * (a parameter for the tests, with their own DNS resolver).
+ */
+async function senderVerified(source, { mx, authenticate, resolver } = {}) {
+  const check = authenticate || require('mailauth').authenticate;
+  const delivery = deliveryOf(source, mx || 'mail-node.dondominio.com');
+  const result = await check(source, {
+    ip: delivery.ip,
+    helo: delivery.helo,
+    sender: delivery.sender,
+    mta: mx || 'mail-node.dondominio.com',
+    trustReceived: false,
+    ...(resolver ? { resolver } : {}),
+  });
+  // the From domain, and whether a checked domain is it or one of its sub/parent
+  // domains (DMARC relaxed alignment, without the public suffix list: stricter)
+  const fromDomain = String((result.dmarc && result.dmarc.domain) || '').toLowerCase();
+  const aligned = (domain) => {
+    const d = String(domain || '').toLowerCase();
+    return Boolean(d && fromDomain && (d === fromDomain || d.endsWith(`.${fromDomain}`) || fromDomain.endsWith(`.${d}`)));
+  };
+  const dkimAligned = ((result.dkim && result.dkim.results) || []).some(
+    (r) => r.status && r.status.result === 'pass' && (r.status.aligned || aligned(r.signingDomain))
+  );
+  const spfAligned = Boolean(result.spf && result.spf.status && result.spf.status.result === 'pass' && aligned(result.spf.domain));
+  const dmarc = result.dmarc && result.dmarc.status && result.dmarc.status.result;
+  if (dmarc === 'fail') return { ok: false, why: 'DMARC fail' };
+  if (dkimAligned || spfAligned) return { ok: true, why: dkimAligned ? 'DKIM' : 'SPF' };
+  const dkimResults = ((result.dkim && result.dkim.results) || []).map((r) => r.status && r.status.result);
+  const dkim = ((result.dkim && result.dkim.results) || []).map((r) => `${r.signingDomain || '?'}=${r.status && r.status.result}`);
+  const spf = result.spf && result.spf.status && result.spf.status.result;
+  // DNS down: try again later rather than refuse a real invoice
+  if (dkimResults.includes('temperror') || spf === 'temperror') {
+    return { ok: null, why: `sender check: DNS temporary error (DKIM ${dkim.join(',')}, SPF ${spf})` };
+  }
+  return { ok: false, why: `sender not verified (DKIM ${dkim.join(',') || 'none'}, SPF ${spf || 'none'})` };
+}
+
+async function checkSender(source, env) {
+  if (env.MAIL_INBOX_VERIFY_SENDER === '0') return { ok: true, why: 'not checked' };
+  try {
+    return await senderVerified(source, { mx: env.MAIL_INBOX_MX });
+  } catch (error) {
+    return { ok: null, why: `sender check failed: ${error.message}` };
+  }
 }
 
 /** DMARC said the From is forged (Authentication-Results of the receiving server). */
@@ -193,6 +268,7 @@ async function round(env) {
         const tenant = tenantOf(parsed, mailbox, tenants);
         let folder;
         let why;
+        let verified;
         if (!tenant) {
           folder = REFUSED_FOLDER;
           why = 'no tenant in the address';
@@ -202,6 +278,10 @@ async function round(env) {
         } else if (markedAsSpam(parsed)) {
           folder = REFUSED_FOLDER;
           why = 'marked as spam';
+        } else if (!(verified = await checkSender(message.source, env)).ok) {
+          // a DNS failure (ok: null) is retried next round, a forged sender refused
+          folder = verified.ok === null ? null : REFUSED_FOLDER;
+          why = verified.why;
         } else {
           try {
             const result = await postToTenant(tenants.get(tenant), tenantToken(env.MAIL_INBOX_SECRET, tenant), parsed, invoiceAttachments(parsed));
@@ -245,4 +325,4 @@ async function main(env = process.env) {
 
 if (require.main === module) main();
 
-module.exports = { tenantToken, readTenants, recipientAddresses, tenantOf, dmarcFailed, markedAsSpam, invoiceAttachments, folderFor };
+module.exports = { tenantToken, readTenants, recipientAddresses, tenantOf, dmarcFailed, markedAsSpam, deliveryOf, senderVerified, invoiceAttachments, folderFor };
