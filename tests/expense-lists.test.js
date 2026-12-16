@@ -19,6 +19,7 @@
 const RI = 'api::received-invoice.received-invoice';
 const RE = 'api::received-expense.received-expense';
 const PAYROLL = 'api::payroll.payroll';
+const PHASE_EXPENSE = 'api::phase-expense.phase-expense';
 
 // like the real cache: one load per key, every caller gets its own copy
 function fakeReadCache() {
@@ -160,6 +161,73 @@ describe('Despeses lists (issues/325)', () => {
     expect(queryTables.mock.calls[0][1]).toBe(RI);
     expect(Object.keys(queryTables.mock.calls[0][2])).not.toContain('projects');
     expect(cache.calls[0].opts.tables).toEqual(['received_invoices']);
+  });
+
+  describe('expense types (issues/498)', () => {
+    const line = (id, doc, relation, name) => ({
+      id,
+      [relation]: doc ? { id: doc } : null,
+      expense_type: name ? { id: id * 10, name } : null,
+    });
+
+    it.each([
+      [RI, 'invoice'],
+      [RE, 'expense'],
+    ])('%s: the names of its execution budget lines, no repeats, in their order', async (uid, relation) => {
+      const { lists, findMany, cache } = load({
+        rows: {
+          [uid]: [
+            { id: 2, code: 'F2' },
+            { id: 3, code: 'F3' },
+            { id: 4, code: 'F4' },
+          ],
+          [PHASE_EXPENSE]: [
+            line(1, 2, relation, 'Material'),
+            line(2, 2, relation, 'Lloguers'),
+            line(3, 2, relation, 'Material'),
+            line(4, 3, relation, 'Transport'),
+          ],
+        },
+      });
+
+      const answer = await lists.expenseList(uid, YEAR);
+
+      expect(answer.map((r) => r.expense_types)).toEqual([['Material', 'Lloguers'], ['Transport'], []]);
+      const typesCall = findMany.mock.calls.find(([u]) => u === PHASE_EXPENSE);
+      expect(typesCall[1].where).toEqual({
+        [relation]: { id: { $in: [2, 3, 4] } },
+        project_phase: { id: { $notNull: true } },
+        expense_type: { id: { $notNull: true } },
+      });
+      expect(typesCall[1].populate).toEqual({
+        [relation]: { select: ['id'] },
+        expense_type: { select: ['id', 'name'] },
+      });
+      expect(typesCall[1].orderBy).toEqual([{ id: 'asc' }]);
+      // read on every request: a type changed on the project shows at once
+      expect([...cache.kept.values()][0][0].expense_types).toBeUndefined();
+      await lists.expenseList(uid, YEAR);
+      expect(findMany.mock.calls.filter(([u]) => u === PHASE_EXPENSE)).toHaveLength(2);
+    });
+
+    it('skips lines without a document or a type', async () => {
+      const { lists } = load({
+        rows: {
+          [RI]: [{ id: 2 }],
+          [PHASE_EXPENSE]: [line(1, null, 'invoice', 'Material'), line(2, 2, 'invoice', null)],
+        },
+      });
+      const [row] = await lists.expenseList(RI, YEAR);
+      expect(row.expense_types).toEqual([]);
+    });
+
+    it('payrolls have none, and an empty list reads no lines', async () => {
+      const { lists, findMany } = load({ rows: { [PAYROLL]: [{ id: 5 }] } });
+      const [row] = await lists.expenseList(PAYROLL, YEAR);
+      expect(row.expense_types).toBeUndefined();
+      await lists.expenseList(RI, YEAR);
+      expect(findMany.mock.calls.filter(([u]) => u === PHASE_EXPENSE)).toHaveLength(0);
+    });
   });
 
   it('answers nothing for _limit=0, as find', async () => {

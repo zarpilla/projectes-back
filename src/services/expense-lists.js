@@ -19,6 +19,10 @@
  * the kept rows for nothing; and the order of a document's projects (the
  * screen shows the first) is the one that query gives, as before.
  *
+ * A document's expense types (issues/498) are those of the execution budget
+ * lines it is assigned to (phase_expenses with a project_phase), also read on
+ * every request: they change on the project, not on the document.
+ *
  * No role scope: only the full-access permissions (projects, admin) reach
  * these actions (app-access-rules has no rule for them), as for the core find.
  */
@@ -30,6 +34,10 @@ const { queryTables } = require('./query-tables');
 const RECEIVED_INVOICE = 'api::received-invoice.received-invoice';
 const RECEIVED_EXPENSE = 'api::received-expense.received-expense';
 const PAYROLL = 'api::payroll.payroll';
+const PHASE_EXPENSE = 'api::phase-expense.phase-expense';
+
+// the budget line's relation to each kind of document (issues/498)
+const LINE_RELATION = { [RECEIVED_INVOICE]: 'invoice', [RECEIVED_EXPENSE]: 'expense' };
 
 // the Contacte column and the export's supplier columns
 const CONTACT = { select: ['id', 'name', 'nif', 'address', 'postcode', 'city'] };
@@ -93,12 +101,43 @@ async function addLive(uid, rows) {
   return rows;
 }
 
+/**
+ * `expense_types` of each row: the names of the expense types of the execution
+ * budget lines the document is assigned to, without repeats, in the lines'
+ * order; [] when it has none (issues/498).
+ */
+async function addExpenseTypes(uid, rows) {
+  const relation = LINE_RELATION[uid];
+  if (!relation || !rows.length) return rows;
+  const lines = await strapi.db.query(PHASE_EXPENSE).findMany({
+    where: {
+      [relation]: { id: { $in: rows.map((r) => r.id) } },
+      project_phase: { id: { $notNull: true } },
+      expense_type: { id: { $notNull: true } },
+    },
+    select: ['id'],
+    populate: { [relation]: { select: ['id'] }, expense_type: { select: ['id', 'name'] } },
+    orderBy: [{ id: 'asc' }],
+  });
+  const byDocument = new Map();
+  for (const line of lines) {
+    const doc = line[relation];
+    const name = line.expense_type && line.expense_type.name;
+    if (!doc || !name) continue;
+    if (!byDocument.has(doc.id)) byDocument.set(doc.id, []);
+    const names = byDocument.get(doc.id);
+    if (!names.includes(name)) names.push(name);
+  }
+  for (const row of rows) row.expense_types = byDocument.get(row.id) || [];
+  return rows;
+}
+
 const tablesOf = new Map();
 
 /**
  * The list of `uid` for a v3-style query (the screen's filters): the rows from
  * the read cache when none of their tables changed since they were read, and
- * their projects (or person) read now.
+ * their projects (or person) and expense types read now.
  */
 async function expenseList(uid, query) {
   if (!LISTS[uid]) throw new Error(`no expense list for ${uid}`);
@@ -108,7 +147,8 @@ async function expenseList(uid, query) {
     () => loadRows(uid, query),
     { tables: tablesOf.get(uid) },
   );
-  return addLive(uid, rows);
+  await addLive(uid, rows);
+  return addExpenseTypes(uid, rows);
 }
 
 module.exports = { expenseList, LISTS, RECEIVED_INVOICE, RECEIVED_EXPENSE, PAYROLL };
