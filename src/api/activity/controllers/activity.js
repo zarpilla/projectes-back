@@ -196,6 +196,8 @@ module.exports = createCoreController('api::activity.activity', ({ strapi }) => 
             description: event.description || '',
             start: event.start.dateTime ? new Date(event.start.dateTime) : new Date(event.start.date),
             end: event.end.dateTime ? new Date(event.end.dateTime) : new Date(event.end.date),
+            // a whole-day event has no time: it gives no slot in the workday register (issues/492)
+            allDay: !event.start.dateTime,
             location: event.location || '',
             organizer: event.organizer
               ? { params: { CN: event.organizer.email }, val: 'mailto:' + event.organizer.email }
