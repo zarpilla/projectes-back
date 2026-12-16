@@ -19,6 +19,15 @@ const { docsConfig, buildDocsLoginUrl } = require('../../../services/docs-sso');
 const { ssoTenant } = require('../../../services/sso-tenant');
 const { checkBaseUrl, outboundAxiosOptions, upstreamError } = require('../../../services/outbound-url');
 
+async function hasGoogleCalendar() {
+  try {
+    const me = await getMe(['google_credentials']);
+    return !!(me && me.google_credentials && me.google_credentials.url);
+  } catch {
+    return false;
+  }
+}
+
 module.exports = createCoreController('api::me.me', ({ strapi }) => ({
   // v3 query-param compatibility (P9): translate _limit/_start/_sort/_q/_where
   // and flat field operators to native v5 params before core handling.
@@ -31,7 +40,11 @@ module.exports = createCoreController('api::me.me', ({ strapi }) => ({
     // key material stays out of the API, for admins too: certificates are
     // managed through /api/certificates, read from disk only (issues/159)
     if (data && typeof data === 'object') {
-      for (const field of ['face_certificate', 'google_credentials']) delete (data.attributes || data)[field];
+      const attrs = data.attributes || data;
+      // whether the hours views can read everyone's Google calendar (issues/500):
+      // a flag, never the key (the media is not populated in this read)
+      attrs.google_calendar = await hasGoogleCalendar();
+      for (const field of ['face_certificate', 'google_credentials']) delete attrs[field];
     }
     if (data && typeof data === 'object' && ctx.state?.user && (await isAppAdmin(ctx.state.user.id))) {
       Object.assign(data.attributes || data, await tokenFlags());

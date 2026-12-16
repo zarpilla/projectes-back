@@ -29,6 +29,9 @@
       "type": "relation",
       "relation": "oneToOne",
       "target": "api::activity.activity"
+    },
+    "uid_ical": {
+      "type": "string"
     }
   }
 }

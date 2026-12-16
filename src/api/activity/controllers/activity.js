@@ -14,6 +14,7 @@ const _ = require('lodash');
 const moment = require('moment');
 const ical = require('node-ical');
 const { fetchOutboundText } = require('../../../services/outbound-url');
+const calendarCache = require('../../../services/calendar-cache');
 const { RRule } = require('rrule');
 const { google } = require('googleapis');
 const fs = require('fs');
@@ -142,6 +143,16 @@ module.exports = createCoreController('api::activity.activity', ({ strapi }) => 
     // events are expanded over the whole range (issues/401)
     if (toDate.diff(fromDate, 'days') > MAX_IMPORT_DAYS) {
       return ctx.badRequest('El període a importar no pot passar de dos anys');
+    }
+
+    // the hours views ask for a month each time they move (issues/500): the
+    // calendar is read again after a few minutes, or at once with ?fresh=1 or
+    // when the person's (or the entity's) calendar is another one
+    const cacheKey = [id, user && user.ical, me && me.ical, me && me.google_credentials && me.google_credentials.url,
+      fromDate.format('YYYY-MM-DD'), toDate.format('YYYY-MM-DD')].join('|');
+    if (ctx.query.fresh !== '1') {
+      const cached = calendarCache.get(cacheKey);
+      if (cached) return cached;
     }
 
     const googleCredentials = me && me.google_credentials ? me.google_credentials : null;
@@ -327,11 +338,11 @@ module.exports = createCoreController('api::activity.activity', ({ strapi }) => 
 
     allEvents.sort((a, b) => moment(a.start).diff(moment(b.start)));
 
-    return {
+    return calendarCache.set(cacheKey, {
       ical: allEvents,
       dateRange: { from: fromDate.format('YYYY-MM-DD'), to: toDate.format('YYYY-MM-DD') },
       totalEvents: allEvents.length,
-    };
+    });
   },
 
   /**

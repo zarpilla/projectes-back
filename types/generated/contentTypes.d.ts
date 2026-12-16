@@ -3590,6 +3590,7 @@ export interface ApiWorkdayLogWorkdayLog extends Struct.CollectionTypeSchema {
     localizations: Schema.Attribute.Relation<'oneToMany', 'api::workday-log.workday-log'> &
       Schema.Attribute.Private;
     publishedAt: Schema.Attribute.DateTime;
+    uid_ical: Schema.Attribute.String;
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> & Schema.Attribute.Private;
     users_permissions_user: Schema.Attribute.Relation<'oneToOne', 'plugin::users-permissions.user'>;
