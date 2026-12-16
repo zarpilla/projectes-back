@@ -84,6 +84,77 @@ describe('aggregatePoints (issues/489)', () => {
   });
 });
 
+describe('main route day goes first (issues/489, Joel 2026-12-16)', () => {
+  const { aggregatePoints, normalizeSettings, loadMainRouteDays } = require(POINTS);
+  const settings = normalizeSettings({ weeks: 4 });
+  const today = '2026-12-15';
+  const contacts = new Map([
+    [1, { id: 1, name: 'A', city: 'Girona' }],
+    [2, { id: 2, name: 'B', city: 'Girona' }],
+    [3, { id: 3, name: 'C', city: 'Girona' }],
+    [4, { id: 4, name: 'D', city: 'Girona' }],
+  ]);
+  const v = (contact, day) => ({ contact, day, owner: 1, ownerName: 'S', rate: '' });
+  // Tuesdays 12-15, 12-08, 12-01 and Thursday 12-10 for every point
+  const visits = [1, 2, 3, 4].flatMap((c) => [v(c, '2026-12-15'), v(c, '2026-12-08'), v(c, '2026-12-01'), v(c, '2026-12-10')]);
+  const mainRouteDays = new Map([
+    [1, [4]], // main route on Thursdays: fewer visits, still first
+    [2, [1]], // main route on Mondays, no visit on a Monday yet
+    [3, [2, 4]], // main route on Tuesdays and Thursdays: the one with most visits
+  ]);
+  const points = aggregatePoints({ visits, contacts, cities: new Map(), settings, today, mainRouteDays });
+  const byId = new Map(points.map((p) => [p.id, p]));
+
+  it('the main route day wins over the visits', () => {
+    expect(byId.get(1).main_day).toBe('Dijous');
+    expect(byId.get(1).other_days).toBe('Dimarts');
+    expect(byId.get(1).main_from_route).toBe(true);
+  });
+
+  it('a main route day without visits is still the main day, and counts for the day filter', () => {
+    expect(byId.get(2).main_day).toBe('Dilluns');
+    expect(byId.get(2).other_days).toBe('Dimarts, Dijous');
+    expect(byId.get(2).weekdays).toEqual([1, 2, 4]);
+  });
+
+  it('a main route of several days: the one with most visits', () => {
+    expect(byId.get(3).main_day).toBe('Dimarts');
+    expect(byId.get(3).other_days).toBe('Dijous');
+  });
+
+  it('without a main route, the day with most visits as before', () => {
+    expect(byId.get(4).main_day).toBe('Dimarts');
+    expect(byId.get(4).main_from_route).toBe(false);
+  });
+
+  it('sorted by the main day', () => {
+    expect(points.map((p) => p.id)).toEqual([2, 3, 4, 1]);
+  });
+
+  it('loads the days of the main, not cancelled, active route of each point', async () => {
+    let asked;
+    const strapi = {
+      db: {
+        query: () => ({
+          findMany: async (q) => {
+            asked = q;
+            return [
+              { id: 1, contact: { id: 10 }, route: { id: 1, active: true, tuesday: true, friday: true } },
+              { id: 2, contact: { id: 11 }, route: { id: 2, active: false, monday: true } },
+              { id: 3, contact: { id: 12 }, route: null },
+              { id: 4, contact: { id: 13 }, cancelled: null, route: { id: 4, active: null, sunday: true } },
+              { id: 5, contact: { id: 14 }, cancelled: true, route: { id: 5, active: true, monday: true } },
+            ];
+          },
+        }),
+      },
+    };
+    const days = await loadMainRouteDays(strapi, [10, 11, 12, 13, 14]);
+    expect(asked.where).toEqual({ contact: { id: { $in: [10, 11, 12, 13, 14] } }, main: true });
+    expect([...days]).toEqual([[10, [2, 5]], [13, [7]]]);
+  });
+});
+
 describe('member filters (issues/489)', () => {
   const { filtersMatch, memberFilters } = require(POINTS);
   const point = { weekdays: [2, 4], sector_id: 4, recurrence: 'weekly', comarca_code: '21' };

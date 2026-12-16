@@ -12,8 +12,11 @@
  * - Recurrence: the share of those weeks with a visit. «Setmanal» from
  *   `weekly_pct` (75 %), «Quinzenal» from `fortnightly_pct` (40 %), else
  *   «Ocasional».
- * - Main day: the weekday with most visits (the earlier in the week on a tie);
- *   the other days are the other weekdays with a visit.
+ * - Main day: when the point has a main route («Rutes del punt», issues/351),
+ *   a day of that route goes first (Joel, 2026-12-16): the one of its days with
+ *   most visits, the earlier on a tie or with none. Without one, the weekday
+ *   with most visits (the earlier in the week on a tie). The other days are the
+ *   other weekdays with a visit.
  * - Tariff zone: the route rate of most of its orders in the period.
  * - Members: the different members whose orders went there in the period.
  *
@@ -27,12 +30,16 @@ const { comarcaOf } = require('../../../services/comarca');
 const ORDER = 'api::order.order';
 const CONTACT = 'api::contact.contact';
 const CITY = 'api::city.city';
+const POINT_ROUTE = 'api::point-route.point-route';
 const RATE = 'api::route-rate.route-rate';
 const USER = 'plugin::users-permissions.user';
 
 const VISIT_STATUSES = ['delivered', 'invoiced'];
 
 const DEFAULTS = { weeks: 13, weekly_pct: 75, fortnightly_pct: 40 };
+
+// ISO weekday (1 = Monday) → route day field
+const ROUTE_DAYS = { 1: 'monday', 2: 'tuesday', 3: 'wednesday', 4: 'thursday', 5: 'friday', 6: 'saturday', 7: 'sunday' };
 
 // ISO weekday (1 = Monday) → name
 const WEEKDAYS = { 1: 'Dilluns', 2: 'Dimarts', 3: 'Dimecres', 4: 'Dijous', 5: 'Divendres', 6: 'Dissabte', 7: 'Diumenge' };
@@ -94,9 +101,10 @@ const mostFrequent = (counts) => {
 
 /**
  * The points of the visits. `visits`: `[{ contact, day, owner, ownerName, rate }]`
- * (one per order); `contacts`: Map id → contact; `cities`: Map city name → city.
+ * (one per order); `contacts`: Map id → contact; `cities`: Map city name → city;
+ * `mainRouteDays`: Map contact id → ISO weekdays of its main route.
  */
-function aggregatePoints({ visits, contacts, cities, settings, today }) {
+function aggregatePoints({ visits, contacts, cities, settings, today, mainRouteDays = new Map() }) {
   const todayNumber = dayNumber(today);
   const byContact = new Map();
   for (const v of visits) {
@@ -117,8 +125,12 @@ function aggregatePoints({ visits, contacts, cities, settings, today }) {
       const w = isoWeekday(d);
       perWeekday.set(w, (perWeekday.get(w) || 0) + 1);
     }
-    const weekdays = [...perWeekday.keys()].sort((a, b) => a - b);
-    const main = weekdays.reduce((best, w) => (best === null || perWeekday.get(w) > perWeekday.get(best) ? w : best), null);
+    const routeDays = [...new Set(mainRouteDays.get(contactId) || [])].sort((a, b) => a - b);
+    const candidates = routeDays.length ? routeDays : [...perWeekday.keys()].sort((a, b) => a - b);
+    const visitsOn = (w) => perWeekday.get(w) || 0;
+    const main = candidates.reduce((best, w) => (best === null || visitsOn(w) > visitsOn(best) ? w : best), null);
+    // the main route's day is offered even without a visit on it yet
+    const weekdays = [...new Set([...perWeekday.keys(), ...(main ? [main] : [])])].sort((a, b) => a - b);
 
     const rates = new Map();
     for (const r of rows) if (r.rate) rates.set(r.rate, (rates.get(r.rate) || 0) + 1);
@@ -149,6 +161,7 @@ function aggregatePoints({ visits, contacts, cities, settings, today }) {
       time_slot_2_end: contact.time_slot_2_end ?? null,
       main_weekday: main,
       main_day: main ? WEEKDAYS[main] : '',
+      main_from_route: routeDays.length > 0,
       weekdays,
       other_days: weekdays.filter((w) => w !== main).map((w) => WEEKDAYS[w]).join(', '),
       visits: days.size,
@@ -223,13 +236,30 @@ async function loadVisits(strapi, since, until) {
   }));
 }
 
+/** Map contact id → ISO weekdays of its main route (not cancelled, route active). */
+async function loadMainRouteDays(strapi, ids) {
+  const rows = await strapi.db.query(POINT_ROUTE).findMany({
+    // `cancelled` filtered here: SQL `<> true` would drop NULLs too
+    where: { contact: { id: { $in: ids } }, main: true },
+    select: ['id', 'cancelled'],
+    populate: { contact: { select: ['id'] }, route: { select: ['id', 'active', ...Object.values(ROUTE_DAYS)] } },
+  });
+  const days = new Map();
+  for (const r of rows) {
+    if (r.cancelled || !r.contact || !r.route || r.route.active === false) continue;
+    const ws = Object.entries(ROUTE_DAYS).filter(([, f]) => r.route[f]).map(([w]) => Number(w));
+    if (ws.length) days.set(r.contact.id, [...(days.get(r.contact.id) || []), ...ws]);
+  }
+  return days;
+}
+
 /** Every visited point of the period (before any member's filters). */
 async function impulsePoints(strapi, settings, today) {
   const since = periodStart(today, settings.weeks);
   const visits = await loadVisits(strapi, since, today);
   const ids = [...new Set(visits.map((v) => v.contact))];
   if (!ids.length) return [];
-  const [contactRows, cityRows] = await Promise.all([
+  const [contactRows, cityRows, mainRouteDays] = await Promise.all([
     strapi.db.query(CONTACT).findMany({
       where: { id: { $in: ids } },
       select: [
@@ -239,10 +269,11 @@ async function impulsePoints(strapi, settings, today) {
       populate: { sector: { select: ['id', 'name'] } },
     }),
     strapi.db.query(CITY).findMany({ select: ['id', 'name', 'municipality_code'] }),
+    loadMainRouteDays(strapi, ids),
   ]);
   const contacts = new Map(contactRows.map((c) => [c.id, c]));
   const cities = new Map(cityRows.map((c) => [c.name, c]));
-  return aggregatePoints({ visits, contacts, cities, settings, today });
+  return aggregatePoints({ visits, contacts, cities, settings, today, mainRouteDays });
 }
 
 module.exports = {
@@ -258,5 +289,6 @@ module.exports = {
   memberFilters,
   filtersMatch,
   loadVisits,
+  loadMainRouteDays,
   impulsePoints,
 };
