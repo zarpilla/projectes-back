@@ -21,6 +21,9 @@
  *     (received-* documents)
  *   - withPartialPayments: check `partial_payments` against the total and
  *     derive paid / paid_date from it (issues/412)
+ *   - withDeleteGuard: expenses (issues/511): refuse deleting a paid, settled
+ *     or filed one (services/expense-delete-guard), drop its «Assignar
+ *     document» rows and mark the projects of its lines dirty
  *   - skipTotalsOnInternal: skip totals recalc when the internal admin flag is
  *     set on update (received-* use the v3 `_internal` convention; in v5 the
  *     flag is `updatable_admin`-style passthrough data, kept as `_internal`)
@@ -33,10 +36,12 @@
  * @param {boolean} [opts.withContactInfo=false]
  * @param {boolean} [opts.skipTotalsOnInternal=false]
  * @param {boolean} [opts.withPartialPayments=false]
+ * @param {boolean} [opts.withDeleteGuard=false]
  */
-const { scheduleFromEntityProjects } = require('../api/project/services/totalsRefreshScheduler');
+const { scheduleFromEntityProjects, scheduleFromPhaseRows } = require('../api/project/services/totalsRefreshScheduler');
 const { relationId } = require('./relation-input');
 const { applyPartialPayments } = require('./partial-payments');
+const { deleteBlockers, cleanUpLinks } = require('./expense-delete-guard');
 // A plain Error from a lifecycle surfaces as a bare 500 'Internal Server Error',
 // so the rule that rejected the write never reaches the user. ApplicationError
 // answers 400 with the message, which the views already display.
@@ -50,6 +55,7 @@ function createDocumentLifecycles({
   withContactInfo = false,
   skipTotalsOnInternal = false,
   withPartialPayments = false,
+  withDeleteGuard = false,
 }) {
   return {
     async beforeCreate(event) {
@@ -85,8 +91,17 @@ function createDocumentLifecycles({
       scheduleFromEntityProjects(event.params.data);
     },
     async beforeDelete(event) {
-      const existing = await strapi.db.query(uid).findOne({ where: event.params.where });
-      if (existing && existing.updatable === false) {
+      // the projects too: without them no project was marked dirty on delete
+      const existing = await strapi.db.query(uid).findOne({
+        where: event.params.where,
+        populate: { project: { select: ['id'] }, projects: { select: ['id'] } },
+      });
+      if (withDeleteGuard && existing) {
+        const reasons = await deleteBlockers(uid, existing);
+        if (reasons.length) throw new ApplicationError(`No es pot esborrar: ${reasons.join(', ')}.`);
+        const { projectIds, phaseWhere } = await cleanUpLinks(uid, existing);
+        await scheduleFromPhaseRows('api::phase-expense.phase-expense', phaseWhere, projectIds);
+      } else if (existing && existing.updatable === false) {
         throw new ApplicationError(`${entity} NOT updatable`);
       }
       scheduleFromEntityProjects(existing);
