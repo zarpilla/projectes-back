@@ -13,7 +13,8 @@ const { isPaymentSubType } = require('../../../services/partial-payments');
 
 // irpf / ss / other, or one partial payment of a document, `payment-<id>`
 // (issues/412: was an enumeration of the first three)
-const SUB_TYPES = ['irpf', 'ss', 'other'];
+// and the reimbursement of a document paid by a person (issues/510)
+const SUB_TYPES = ['irpf', 'ss', 'other', 'reimbursement'];
 const validSubType = (subType) => !subType || SUB_TYPES.includes(subType) || isPaymentSubType(subType);
 
 module.exports = createCoreController('api::treasury-validation.treasury-validation', ({ strapi }) => ({
@@ -92,9 +93,10 @@ module.exports = createCoreController('api::treasury-validation.treasury-validat
    * (services/settle.js).
    */
   async settle(ctx) {
-    const { entity_type, entity_id, date } = ctx.request.body || {};
+    // `documents`: the documents of a pending reimbursement line (issues/510)
+    const { entity_type, entity_id, date, documents } = ctx.request.body || {};
     try {
-      ctx.body = await settleDocument({ entity_type, entity_id, date, userId: ctx.state.user && ctx.state.user.id });
+      ctx.body = await settleDocument({ entity_type, entity_id, date, documents, userId: ctx.state.user && ctx.state.user.id });
     } catch (e) {
       if (e instanceof SettleError) return ctx.badRequest(e.message);
       throw e;

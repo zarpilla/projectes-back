@@ -87,7 +87,17 @@ function pendingOf(doc) {
  * @param {string} [p.today] YYYY-MM-DD, for tests
  * @returns {Promise<{ validation_key: string, paid: boolean, partial_payment_id: string|null }>}
  */
-async function settleDocument({ entity_type, entity_id, date, amount, userId, bankMovementId, today }) {
+async function settleDocument({ entity_type, entity_id, date, amount, userId, bankMovementId, today, documents, bankAccountId }) {
+  // a pending «Reemborsament a <persona>» line (issues/510)
+  if (entity_type === 'reimbursement') {
+    const { settleReimbursement, ReimbursementError } = require('../../treasury/services/reimbursements');
+    try {
+      return await settleReimbursement({ documents, date, amount, userId, bankMovementId, bankAccountId, today });
+    } catch (e) {
+      if (e instanceof ReimbursementError) throw new SettleError(e.message);
+      throw e;
+    }
+  }
   if (!DOCUMENT_KINDS.includes(entity_type)) throw new SettleError('Només es poden marcar com a cobrats o pagats els documents');
   const id = Number(entity_id);
   if (!Number.isInteger(id) || id <= 0) throw new SettleError('Document desconegut');
@@ -189,6 +199,10 @@ async function settleDocument({ entity_type, entity_id, date, amount, userId, ba
  */
 async function unsettle(validation) {
   const s = validation && validation.settlement;
+  // a reimbursement settled from Tresoreria (issues/510), not a payment of the document
+  if (s && s.reimbursement) {
+    return require('../../treasury/services/reimbursements').undoSettledReimbursement(validation);
+  }
   if (!s || !DOCUMENT_KINDS.includes(validation.entity_type)) return false;
   const k = KINDS[validation.entity_type];
   const doc = await loadDocument(k, validation.entity_id);

@@ -33,6 +33,22 @@ module.exports = {
       path: '/treasuries/irpf/settle',
       handler: 'treasury.irpfSettle',
     },
+    // «Reemborsaments» (issues/510)
+    {
+      method: 'GET',
+      path: '/treasuries/reimbursements',
+      handler: 'treasury.reimbursements',
+    },
+    {
+      method: 'POST',
+      path: '/treasuries/reimbursements/mark',
+      handler: 'treasury.reimbursementsMark',
+    },
+    {
+      method: 'POST',
+      path: '/treasuries/reimbursements/unmark',
+      handler: 'treasury.reimbursementsUnmark',
+    },
     {
       method: 'GET',
       path: '/treasuries/vat',

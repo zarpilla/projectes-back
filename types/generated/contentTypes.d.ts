@@ -2660,6 +2660,7 @@ export interface ApiReceivedExpenseReceivedExpense extends Struct.CollectionType
       Schema.Attribute.Private;
     number: Schema.Attribute.Integer;
     paid: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
+    paid_by_user: Schema.Attribute.Relation<'oneToOne', 'plugin::users-permissions.user'>;
     paid_date: Schema.Attribute.Date;
     partial_payments: Schema.Attribute.JSON;
     paybefore: Schema.Attribute.Date;
@@ -2667,6 +2668,9 @@ export interface ApiReceivedExpenseReceivedExpense extends Struct.CollectionType
     project: Schema.Attribute.Relation<'manyToOne', 'api::project.project'>;
     projects: Schema.Attribute.Relation<'manyToMany', 'api::project.project'>;
     publishedAt: Schema.Attribute.DateTime;
+    reimbursed_bank_account: Schema.Attribute.Relation<'oneToOne', 'api::bank-account.bank-account'>;
+    reimbursed_date: Schema.Attribute.Date;
+    reimbursed_in_payroll: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
     sent: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
     sent_date: Schema.Attribute.Date;
     serial: Schema.Attribute.Relation<'oneToOne', 'api::serie.serie'>;
@@ -2810,6 +2814,7 @@ export interface ApiReceivedInvoiceReceivedInvoice extends Struct.CollectionType
       Schema.Attribute.Private;
     number: Schema.Attribute.Integer;
     paid: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
+    paid_by_user: Schema.Attribute.Relation<'oneToOne', 'plugin::users-permissions.user'>;
     paid_date: Schema.Attribute.Date;
     partial_payments: Schema.Attribute.JSON;
     paybefore: Schema.Attribute.Date;
@@ -2817,6 +2822,9 @@ export interface ApiReceivedInvoiceReceivedInvoice extends Struct.CollectionType
     project: Schema.Attribute.Relation<'manyToOne', 'api::project.project'>;
     projects: Schema.Attribute.Relation<'manyToMany', 'api::project.project'>;
     publishedAt: Schema.Attribute.DateTime;
+    reimbursed_bank_account: Schema.Attribute.Relation<'oneToOne', 'api::bank-account.bank-account'>;
+    reimbursed_date: Schema.Attribute.Date;
+    reimbursed_in_payroll: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
     reverse_charge: Schema.Attribute.Enumeration<['none', 'intracom', 'intracom_goods', 'isp', 'not_vat']>;
     reverse_charge_rate: Schema.Attribute.Decimal & Schema.Attribute.DefaultTo<21>;
     sent: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;

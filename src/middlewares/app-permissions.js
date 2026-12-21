@@ -1557,6 +1557,11 @@ const DIET_OFFICE_FIELDS = [
   'payment_method',
   'contact_info',
   'document_concept',
+  // who paid it and her reimbursement are the office's (issues/510)
+  'paid_by_user',
+  'reimbursed_date',
+  'reimbursed_bank_account',
+  'reimbursed_in_payroll',
 ];
 // the line of a diet that pays IRPF: «Dieta amb IRPF», «<concepte> - amb IRPF» (ModalBoxDiet)
 const DIET_IRPF_LINE = /amb\s+IRPF/i;

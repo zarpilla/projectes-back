@@ -41,6 +41,7 @@
 const { scheduleFromEntityProjects, scheduleFromPhaseRows } = require('../api/project/services/totalsRefreshScheduler');
 const { relationId } = require('./relation-input');
 const { applyPartialPayments } = require('./partial-payments');
+const { applyPaidByUser } = require('../api/treasury/services/reimbursements');
 const { deleteBlockers, cleanUpLinks } = require('./expense-delete-guard');
 // A plain Error from a lifecycle surfaces as a bare 500 'Internal Server Error',
 // so the rule that rejected the write never reaches the user. ApplicationError
@@ -56,6 +57,8 @@ function createDocumentLifecycles({
   skipTotalsOnInternal = false,
   withPartialPayments = false,
   withDeleteGuard = false,
+  // «Pagat per» (issues/510): paid by a person, owed to her
+  withPaidByUser = false,
 }) {
   return {
     async beforeCreate(event) {
@@ -64,13 +67,18 @@ function createDocumentLifecycles({
       if (withContactInfo) await fillContactInfo(data);
       await calculateTotals(data);
       if (withPartialPayments) applyPartialPayments(data);
+      if (withPaidByUser) applyPaidByUser(data);
     },
     async afterCreate(event) {
       scheduleFromEntityProjects(event.result);
     },
     async beforeUpdate(event) {
       const data = event.params.data;
-      const existing = await strapi.db.query(uid).findOne({ where: event.params.where });
+      // who paid it (issues/510): taking it off forgets its reimbursement
+      const existing = await strapi.db.query(uid).findOne({
+        where: event.params.where,
+        ...(withPaidByUser ? { populate: { paid_by_user: { select: ['id'] } } } : {}),
+      });
       if (existing && existing.updatable === false && !(data.updatable_admin === true)) {
         throw new ApplicationError(`${entity} NOT updatable`);
       }
@@ -85,6 +93,7 @@ function createDocumentLifecycles({
         await calculateTotals(data, true);
       }
       if (withPartialPayments) applyPartialPayments(data, existing);
+      if (withPaidByUser) applyPaidByUser(data, existing);
     },
     async afterUpdate(event) {
       scheduleFromEntityProjects(event.result);
