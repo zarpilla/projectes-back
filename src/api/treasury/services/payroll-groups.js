@@ -18,9 +18,9 @@ const { round2 } = require('./balances');
  * irpf, ss, other) while it is built; they are dropped from the answer.
  *
  * A document reimbursed to a person «dins de la nòmina» (issues/510) comes as
- * a net row marked `reimbursement`: it joins the first bestretes line of its
- * month (paid or not, whatever its day and account), and is counted apart in
- * the concept.
+ * a net row marked `reimbursement`: it joins the bestretes line paid that
+ * day, else the first one of its month (paid or not, whatever its day and
+ * account), and is counted apart in the concept.
  */
 const CONCEPT_PREFIX = { net: 'Nòmines', irpf: 'IRPF nòmines', ss: 'SS nòmines', other: 'Altres nòmines' };
 
@@ -65,8 +65,11 @@ function groupedLink(part, months) {
 
 function groupPayrollRows(rows) {
   const groups = new Map();
-  // the first bestretes line of each month, where its reimbursements go
+  // where the reimbursements go: the bestretes line paid that day, else the
+  // first one of that month
+  const netOfDay = new Map();
   const netOfMonth = new Map();
+  const dayOf = (row) => (row.date && row.date.isValid && row.date.isValid() ? row.date.format('YYYY-MM-DD') : '');
   const add = (key, row) => {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(row);
@@ -75,14 +78,16 @@ function groupPayrollRows(rows) {
     if (row.reimbursement) continue;
     const key = groupKey(row);
     add(key, row);
-    if (row.payroll_part === 'net' && MONTH.test(row.payroll_month) && !netOfMonth.has(row.payroll_month)) {
-      netOfMonth.set(row.payroll_month, key);
+    if (row.payroll_part === 'net' && MONTH.test(row.payroll_month)) {
+      if (!netOfMonth.has(row.payroll_month)) netOfMonth.set(row.payroll_month, key);
+      if (dayOf(row) && !netOfDay.has(dayOf(row))) netOfDay.set(dayOf(row), key);
     }
   }
-  // reimbursed «dins de la nòmina» (issues/510): with that month's bestretes,
-  // whatever their state, day and account; alone when the month has none
+  // reimbursed «dins de la nòmina» (issues/510): with the bestretes paid that
+  // day (March's paid on 2 April too), else with that month's, whatever their
+  // state, day and account; alone when there are none
   for (const row of rows) {
-    if (row.reimbursement) add(netOfMonth.get(row.payroll_month) || groupKey(row), row);
+    if (row.reimbursement) add(netOfDay.get(dayOf(row)) || netOfMonth.get(row.payroll_month) || groupKey(row), row);
   }
 
   const out = [];

@@ -238,6 +238,9 @@ async function acceptLines(movementId, picks, userId, { auto = false, lines = nu
           amount: Math.abs(part - line.amount) >= CENT ? part : undefined,
           userId,
           bankMovementId: m.id,
+          // a reimbursement line (issues/510): its documents, from the movement's account
+          documents: line.settle.documents,
+          bankAccountId: m.bank_account ? m.bank_account.id || m.bank_account : null,
         });
         continue;
       }

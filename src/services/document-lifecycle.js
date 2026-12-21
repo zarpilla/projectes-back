@@ -74,7 +74,11 @@ function createDocumentLifecycles({
     },
     async beforeUpdate(event) {
       const data = event.params.data;
-      const existing = await strapi.db.query(uid).findOne({ where: event.params.where });
+      // who paid it (issues/510): taking it off forgets its reimbursement
+      const existing = await strapi.db.query(uid).findOne({
+        where: event.params.where,
+        ...(withPaidByUser ? { populate: { paid_by_user: { select: ['id'] } } } : {}),
+      });
       if (existing && existing.updatable === false && !(data.updatable_admin === true)) {
         throw new ApplicationError(`${entity} NOT updatable`);
       }

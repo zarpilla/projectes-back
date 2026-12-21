@@ -62,7 +62,9 @@ function isClearing(value) {
  * Lifecycle rule (create and update of received invoices and expenses): a
  * document with «Pagat per» is paid, on the day she paid it (the emission
  * date when none is given), without partial payments. Taking «Pagat per» off
- * forgets its reimbursement.
+ * a document that had it forgets its reimbursement; an empty «Pagat per» on
+ * one that never had it (every save of a diet sends one) leaves its
+ * reimbursement alone: a diet keeps it in the same fields.
  */
 function applyPaidByUser(data, existing = null) {
   if (!data || !Object.prototype.hasOwnProperty.call(data, 'paid_by_user')) return;
@@ -71,7 +73,7 @@ function applyPaidByUser(data, existing = null) {
     data.paid_date =
       dayOf(data.paid_date) || dayOf(existing && existing.paid_date) || dayOf(data.emitted) || dayOf(existing && existing.emitted);
     data.partial_payments = [];
-  } else if (isClearing(data.paid_by_user)) {
+  } else if (isClearing(data.paid_by_user) && existing && relationId(existing.paid_by_user)) {
     data.reimbursed_date = null;
     data.reimbursed_in_payroll = false;
     data.reimbursed_bank_account = null;
@@ -228,6 +230,8 @@ async function writeRaw(uid, id, values, fields) {
 async function markReimbursed(body = {}) {
   const date = body.date;
   if (!isDay(date)) throw new ReimbursementError('Cal la data del reemborsament (AAAA-MM-DD).');
+  // what was paid, as «Salda» and a pending document in Tresoreria (issues/415)
+  if (date > moment().format(DAY)) throw new ReimbursementError('La data del reemborsament no pot ser futura.');
   const documents = documentsOf(body.documents);
   if (!documents.length) throw new ReimbursementError('Tria algun document.');
   const inPayroll = body.in_payroll === true;
@@ -243,7 +247,8 @@ async function markReimbursed(body = {}) {
     const uid = KINDS[kind];
     const found = await loadOwed(kind, id);
     const row = found && found.row;
-    if (!row || row.reimbursed || row.partial) {
+    // nor before she paid it
+    if (!row || row.reimbursed || row.partial || (row.paid_on && date < row.paid_on)) {
       skipped.push({ kind, id });
       continue;
     }
@@ -265,11 +270,26 @@ async function markReimbursed(body = {}) {
   return { date, in_payroll: inPayroll, count: marked.length, total: round2(total), marked, skipped };
 }
 
+const VALIDATION = 'api::treasury-validation.treasury-validation';
+
+/**
+ * Whether Tresoreria or «Conciliació» validated the reimbursement of a
+ * document (`<kind>:<id>:reimbursement`; a diet's own line, `<kind>:<id>`).
+ */
+async function isValidated(kind, id, diet) {
+  const subTypes = [{ sub_type: 'reimbursement' }, ...(diet ? [{ sub_type: { $null: true } }] : [])];
+  const found = await strapi.db.query(VALIDATION).findOne({ where: { entity_type: kind, entity_id: id, $or: subTypes } });
+  return Boolean(found);
+}
+
 /**
  * POST /treasuries/reimbursements/unmark { documents }: pending again. A diet
  * reimbursed here is unpaid again; one paid from its own form isn't touched.
+ * One validated in Tresoreria (perhaps with a bank movement) is skipped: its
+ * validation is taken off there, which also makes it pending again
+ * (`undoSettledReimbursement`, which passes `validated: true`).
  */
-async function unmarkReimbursed(body = {}) {
+async function unmarkReimbursed(body = {}, { validated = false } = {}) {
   const documents = documentsOf(body.documents);
   if (!documents.length) throw new ReimbursementError('Tria algun document.');
   const unmarked = [];
@@ -282,6 +302,10 @@ async function unmarkReimbursed(body = {}) {
       skipped.push({ kind, id });
       continue;
     }
+    if (!validated && (await isValidated(kind, id, row.diet))) {
+      skipped.push({ kind, id, reason: 'validated' });
+      continue;
+    }
     if (row.diet) {
       await writeRaw(uid, id, { paid: false, paid_date: null, reimbursed_date: null, reimbursed_in_payroll: false }, SCALARS);
     } else {
@@ -291,6 +315,75 @@ async function unmarkReimbursed(body = {}) {
     unmarked.push({ kind, id });
   }
   return { count: unmarked.length, unmarked, skipped };
+}
+
+/**
+ * Tresoreria: validating a pending «Reemborsament a <persona>» line, or
+ * accepting it for a bank movement in «Conciliació», reimburses its documents
+ * on that day (as a pending document is paid, issues/415) and validates each
+ * one (`<kind>:<id>:reimbursement`). The validation keeps `settlement.
+ * reimbursement`, so unvalidating it (`undoSettledReimbursement`) makes them
+ * pending again. All of them or none: one already reimbursed, or no longer
+ * owed, refuses the whole line. Never in part.
+ *
+ * @param {object} p
+ * @param {{ kind, id }[]} p.documents the line's documents
+ * @param {string} p.date YYYY-MM-DD, not after today
+ * @param {number} [p.amount] refused unless it is the whole line (a bank movement)
+ * @param {number} [p.bankAccountId] the bank movement's account
+ */
+async function settleReimbursement({ documents, date, amount, userId, bankMovementId, bankAccountId, today }) {
+  if (!isDay(date)) throw new ReimbursementError(`Data no vàlida: ${date}`);
+  if (date > (today || moment().format(DAY))) throw new ReimbursementError('La data del reemborsament no pot ser futura');
+  const docs = documentsOf(documents);
+  if (!docs.length) throw new ReimbursementError('El reemborsament no té documents');
+  let pending = 0;
+  for (const { kind, id } of docs) {
+    const found = await loadOwed(kind, id);
+    const row = found && found.row;
+    if (!row || row.reimbursed || row.partial) {
+      throw new ReimbursementError('Un dels documents del reemborsament ja no està pendent: torna a carregar la pàgina');
+    }
+    pending += row.amount;
+  }
+  pending = round2(pending);
+  if (amount !== undefined && amount !== null && Math.abs(Math.abs(Number(amount)) - pending) >= 0.005) {
+    throw new ReimbursementError('Un reemborsament no es pot pagar en part: marca els documents a Reemborsaments');
+  }
+  const out = await markReimbursed({ documents: docs, date, bank_account: bankAccountId || null });
+  const keys = [];
+  for (const { kind, id } of out.marked) {
+    await strapi.db.query(VALIDATION).create({
+      data: {
+        entity_type: kind,
+        entity_id: id,
+        sub_type: 'reimbursement',
+        validated_by: userId || null,
+        bank_movement: bankMovementId || null,
+        settlement: { reimbursement: true, date },
+        publishedAt: new Date(),
+      },
+    });
+    keys.push(`${kind}:${id}:reimbursement`);
+  }
+  return { validation_key: keys[0] || null, validation_keys: keys, paid: true, partial_payment_id: null };
+}
+
+/**
+ * Unvalidating a reimbursement settled from Tresoreria: its document is
+ * pending again, while it is still reimbursed on that day.
+ * @returns {Promise<boolean>} whether it was put back
+ */
+async function undoSettledReimbursement(validation) {
+  const s = validation && validation.settlement;
+  if (!s || !s.reimbursement || !KINDS[validation.entity_type]) return false;
+  const found = await loadOwed(validation.entity_type, Number(validation.entity_id));
+  if (!found || !found.row || found.row.reimbursed_date !== s.date) return false;
+  const out = await unmarkReimbursed(
+    { documents: [{ kind: validation.entity_type, id: Number(validation.entity_id) }] },
+    { validated: true },
+  );
+  return out.count > 0;
 }
 
 // --- Tresoreria -------------------------------------------------------------
@@ -326,9 +419,19 @@ function reimbursementMovement(base, doc, { kind, validationKey, validationMap, 
     is_validated: validationMap[key] || false,
   };
   delete row.settle;
+  // pending: validating it reimburses it (settleReimbursement)
+  if (!reimbursedOn) row.settle = { kind: 'reimbursement', id: `${kind}.${doc.id}`, documents: [{ kind, id: doc.id }] };
   if (!inPayroll) return { row, payroll: false };
   return {
-    row: { ...row, type: 'Nòmina pagada', reimbursement: true, payroll_month: day.substring(0, 7), payroll_part: 'net' },
+    // alone when there are no bestretes to join (payroll-groups.js)
+    row: {
+      ...row,
+      type: 'Nòmina pagada',
+      concept: `Reemborsament a ${name} amb la nòmina: ${row.concept}`,
+      reimbursement: true,
+      payroll_month: day.substring(0, 7),
+      payroll_part: 'net',
+    },
     payroll: true,
   };
 }
@@ -383,6 +486,9 @@ function groupReimbursementRows(rows) {
       continue;
     }
     const keys = members.map((m) => m.validation_key).filter(Boolean);
+    const settle = first.settle
+      ? { kind: 'reimbursement', id: first.settle.id, documents: members.flatMap((m) => (m.settle ? m.settle.documents : [])) }
+      : null;
     out.push({
       project_name: '',
       project_id: 0,
@@ -399,6 +505,7 @@ function groupReimbursementRows(rows) {
       bank_account: first.bank_account,
       reimbursement_user_id: first.reimbursement_user_id,
       reimbursement_count: members.length,
+      ...(settle ? { settle } : {}),
       validation_key: keys[0] || null,
       validation_keys: keys,
       is_validated: members.every((m) => m.is_validated),
@@ -418,6 +525,8 @@ module.exports = {
   listReimbursements,
   markReimbursed,
   unmarkReimbursed,
+  settleReimbursement,
+  undoSettledReimbursement,
   reimbursementMovement,
   dietPayrollMovement,
   groupReimbursementRows,

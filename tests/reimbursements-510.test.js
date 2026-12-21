@@ -40,11 +40,40 @@ describe('«Pagat per» on save (issues/510)', () => {
 
   it('taking it off forgets the reimbursement; a save without it changes nothing', () => {
     const data = { paid_by_user: { set: [] }, reimbursed_date: '2026-03-31' };
-    applyPaidByUser(data);
+    applyPaidByUser(data, { paid_by_user: { id: 7 } });
     expect(data).toMatchObject({ reimbursed_date: null, reimbursed_in_payroll: false, reimbursed_bank_account: null });
     const other = { paid: false };
     applyPaidByUser(other);
     expect(other).toEqual({ paid: false });
+  });
+});
+
+// Review of issues/510: every save of a diet from its form sends an empty
+// «Pagat per», which wiped the reimbursement Reemborsaments had marked on it
+// («dins de la nòmina» lost, «Torna'ls a pendents» refused it).
+describe('saving a diet keeps its reimbursement (issues/510)', () => {
+  beforeEach(() => jest.resetModules());
+
+  it('an empty «Pagat per» on a document that never had one clears nothing', () => {
+    const { applyPaidByUser } = require('../src/api/treasury/services/reimbursements');
+    for (const empty of [null, { set: [] }, { disconnect: [], connect: [] }]) {
+      const data = { paid_by_user: empty, comments: 'x' };
+      applyPaidByUser(data, { id: 4, paid_by_user: null, reimbursed_date: '2026-03-31', reimbursed_in_payroll: true });
+      expect(data).toEqual({ paid_by_user: empty, comments: 'x' });
+    }
+  });
+
+  it('the update lifecycle reads who paid it before deciding', async () => {
+    const findOne = jest.fn(async () => ({ id: 4, updatable: true, paid_by_user: null }));
+    global.strapi = { db: { query: () => ({ findOne }) }, log: { info() {}, warn() {}, error() {}, debug() {} } };
+    jest.doMock('../src/api/project/services/totalsRefreshScheduler', () => ({ scheduleFromEntityProjects() {}, scheduleFromPhaseRows() {} }));
+    const { createDocumentLifecycles } = require('../src/services/document-lifecycle');
+    const life = createDocumentLifecycles({ uid: RE, entity: 'received-expense', hasLines: false, skipTotalsOnInternal: true, withPaidByUser: true });
+    const data = { paid_by_user: null, _internal: true };
+    await life.beforeUpdate({ params: { where: { id: 4 }, data } });
+    expect(findOne).toHaveBeenCalledWith(expect.objectContaining({ populate: { paid_by_user: { select: ['id'] } } }));
+    expect(data).not.toHaveProperty('reimbursed_date');
+    delete global.strapi;
   });
 });
 
@@ -180,6 +209,15 @@ describe('«Reemborsaments»: list, mark and unmark (issues/510)', () => {
     ]);
   });
 
+  it('refuses a future day; skips a document reimbursed before she paid it', async () => {
+    memoryStrapi(tables);
+    await expect(
+      svc.markReimbursed({ date: '2999-01-01', documents: [{ kind: 'received-invoices', id: 1 }] }),
+    ).rejects.toThrow('no pot ser futura');
+    const out = await svc.markReimbursed({ date: '2026-03-01', documents: [{ kind: 'received-invoices', id: 1 }] });
+    expect(out).toMatchObject({ count: 0, skipped: [{ kind: 'received-invoices', id: 1 }] });
+  });
+
   it('«dins de la nòmina»: no account of its own', async () => {
     const { updates, links } = memoryStrapi(tables);
     await svc.markReimbursed({ date: '2026-03-31', bank_account: 9, in_payroll: true, documents: [{ kind: 'received-invoices', id: 1 }] });
@@ -194,6 +232,16 @@ describe('«Reemborsaments»: list, mark and unmark (issues/510)', () => {
     await expect(
       svc.markReimbursed({ date: '2026-03-31', bank_account: 5, documents: [{ kind: 'received-invoices', id: 1 }] }),
     ).rejects.toThrow('El compte bancari no existeix.');
+  });
+
+  it('does not unmark one validated in Tresoreria: that is undone there', async () => {
+    memoryStrapi(tables);
+    const query = global.strapi.db.query;
+    global.strapi.db.query = (uid) =>
+      uid === 'api::treasury-validation.treasury-validation' ? { findOne: async () => ({ id: 1 }) } : query(uid);
+    const out = await svc.unmarkReimbursed({ documents: [{ kind: 'received-invoices', id: 2 }] });
+    expect(out).toMatchObject({ count: 0, skipped: [{ kind: 'received-invoices', id: 2, reason: 'validated' }] });
+    expect(tables[RI][1].reimbursed_date).toBe('2026-04-30');
   });
 
   it('unmarks: pending again; a diet paid from its own form is left alone', async () => {
@@ -365,6 +413,36 @@ describe('«dins de la nòmina» with bestretes not paid yet (issues/510)', () =
   });
 });
 
+describe('«dins de la nòmina» on the day the bestretes are paid (issues/510)', () => {
+  beforeEach(() => jest.resetModules());
+  afterEach(() => delete global.strapi);
+
+  // review of issues/510: March's bestretes paid on 2 April; a reimbursement
+  // marked that day went with April's
+  it('joins the bestretes paid that day, of whatever month', async () => {
+    const { treasury } = await forecast({
+      [RI]: [doc(1, { paid_by_user: ANNA, reimbursed_date: day(4, 2), reimbursed_in_payroll: true })],
+      'api::payroll.payroll': [
+        { id: 5, paid: true, paid_date: day(4, 2), net_date: day(4, 2), net_base: 1000, year: { year }, month: { month: 3 }, users_permissions_user: PERE },
+        { id: 6, paid: false, net_date: day(4, 30), net_base: 900, year: { year }, month: { month: 4 }, users_permissions_user: PERE },
+      ],
+    });
+    const march = treasury.find((r) => r.concept && r.concept.startsWith(`Nòmines ${year}-03`));
+    expect(march).toMatchObject({ total_amount: -1121, reimbursement_count: 1 });
+    expect(treasury.find((r) => r.total_amount === -900)).toBeTruthy();
+  });
+
+  it('alone, when there are no bestretes, it says what it is', async () => {
+    const { treasury } = await forecast({
+      [RI]: [doc(1, { paid_by_user: ANNA, reimbursed_date: day(4, 2), reimbursed_in_payroll: true })],
+    });
+    expect(treasury.find((r) => r.total_amount === -121)).toMatchObject({
+      type: 'Nòmina pagada',
+      concept: 'Reemborsament a anna amb la nòmina: F1 · Proveïdora',
+    });
+  });
+});
+
 describe('«Reemborsaments» routes (issues/510)', () => {
   it('are mounted and granted to the authenticated role (a 403 on the first local try)', () => {
     const { routes } = require('../src/api/treasury/routes/01-custom-treasury.js');
@@ -377,5 +455,103 @@ describe('«Reemborsaments» routes (issues/510)', () => {
     }
     const source = require('fs').readFileSync(require.resolve('../src/services/bootstrap-permissions.js'), 'utf8');
     expect(source).toMatch(/'reimbursements', 'reimbursementsMark', 'reimbursementsUnmark'/);
+  });
+});
+
+// Decided on issues/510 (2026-12-21): validating a pending reimbursement line in
+// Tresoreria, or accepting it in «Conciliació», reimburses its documents, as a
+// pending document is paid (issues/415); unvalidating it makes them pending again.
+describe('validating a pending reimbursement line (issues/510)', () => {
+  let tables;
+  let created;
+  beforeEach(() => {
+    jest.resetModules();
+    tables = {
+      [RI]: [
+        { id: 1, code: 'F1', total: 100, paid: true, paid_date: '2026-03-04', paid_by_user: ANNA },
+        { id: 2, code: 'F2', total: 50, paid: true, paid_date: '2026-03-10', paid_by_user: ANNA, reimbursed_date: '2026-03-31' },
+      ],
+      [RE]: [{ id: 3, code: 'T3', total: 12.3, paid: true, paid_date: '2026-03-20', paid_by_user: ANNA, document_type: { id: 2 } }],
+      'api::bank-account.bank-account': [{ id: 9, name: 'Caixa' }],
+    };
+    memoryStrapi(tables);
+    created = [];
+    const query = global.strapi.db.query;
+    global.strapi.db.query = (uid) =>
+      uid === 'api::treasury-validation.treasury-validation'
+        ? { create: async ({ data }) => created.push(data) }
+        : query(uid);
+  });
+  afterEach(() => delete global.strapi);
+
+  const settle = () => require('../src/api/treasury-validation/services/settle');
+  const docs = [{ kind: 'received-invoices', id: 1 }, { kind: 'received-expenses', id: 3 }];
+
+  it('reimburses every document of the line on that day and validates each one', async () => {
+    const out = await settle().settleDocument({ entity_type: 'reimbursement', entity_id: 'received-invoices.1', documents: docs, date: '2026-04-02', userId: 5, today: '2026-04-30' });
+    expect(out.validation_keys).toEqual(['received-invoices:1:reimbursement', 'received-expenses:3:reimbursement']);
+    expect(tables[RI][0].reimbursed_date).toBe('2026-04-02');
+    expect(tables[RE][0].reimbursed_date).toBe('2026-04-02');
+    expect(created).toEqual([
+      expect.objectContaining({ entity_type: 'received-invoices', entity_id: 1, sub_type: 'reimbursement', validated_by: 5, settlement: { reimbursement: true, date: '2026-04-02' } }),
+      expect.objectContaining({ entity_type: 'received-expenses', entity_id: 3, sub_type: 'reimbursement' }),
+    ]);
+  });
+
+  it('from a bank movement: on its account, only the whole amount', async () => {
+    const { links } = memoryStrapi(tables);
+    const query = global.strapi.db.query;
+    global.strapi.db.query = (uid) => (uid === 'api::treasury-validation.treasury-validation' ? { create: async () => {} } : query(uid));
+    await expect(
+      settle().settleDocument({ entity_type: 'reimbursement', entity_id: 'x', documents: docs, date: '2026-04-02', amount: -50, today: '2026-04-30' }),
+    ).rejects.toThrow('no es pot pagar en part');
+    await settle().settleDocument({ entity_type: 'reimbursement', entity_id: 'x', documents: docs, date: '2026-04-02', amount: -112.3, bankMovementId: 4, bankAccountId: 9, today: '2026-04-30' });
+    expect(links.filter((l) => l.op === 'insert').map((l) => [l.table, l.doc_id, l.target_id])).toEqual([
+      [`${RI}_reimbursed_bank_account_lnk`, 1, 9],
+      [`${RE}_reimbursed_bank_account_lnk`, 3, 9],
+    ]);
+  });
+
+  it('all or nothing: a document already reimbursed, or a future day, refuses the line', async () => {
+    await expect(
+      settle().settleDocument({ entity_type: 'reimbursement', entity_id: 'x', documents: [...docs, { kind: 'received-invoices', id: 2 }], date: '2026-04-02', today: '2026-04-30' }),
+    ).rejects.toThrow(settle().SettleError);
+    expect(tables[RI][0].reimbursed_date).toBeUndefined();
+    await expect(
+      settle().settleDocument({ entity_type: 'reimbursement', entity_id: 'x', documents: docs, date: '2026-05-02', today: '2026-04-30' }),
+    ).rejects.toThrow('no pot ser futura');
+  });
+
+  it('unvalidating puts it back pending; one changed since then keeps the change', async () => {
+    await settle().settleDocument({ entity_type: 'reimbursement', entity_id: 'x', documents: docs, date: '2026-04-02', today: '2026-04-30' });
+    expect(await settle().unsettle({ entity_type: 'received-invoices', entity_id: 1, sub_type: 'reimbursement', settlement: created[0].settlement })).toBe(true);
+    expect(tables[RI][0].reimbursed_date).toBeNull();
+    // the invoice itself stays paid: it was paid by her
+    expect(tables[RI][0].paid).toBe(true);
+    tables[RE][0].reimbursed_date = '2026-04-03';
+    expect(await settle().unsettle({ entity_type: 'received-expenses', entity_id: 3, sub_type: 'reimbursement', settlement: created[1].settlement })).toBe(false);
+    expect(tables[RE][0].reimbursed_date).toBe('2026-04-03');
+  });
+});
+
+describe('Tresoreria and Conciliació offer the pending line to settle (issues/510)', () => {
+  beforeEach(() => jest.resetModules());
+  afterEach(() => delete global.strapi);
+
+  it('the pending line carries its documents; a reimbursed one does not', async () => {
+    const { treasury } = await forecast({
+      [RI]: [doc(1, { paid_by_user: ANNA }), doc(2, { paid_by_user: PERE, reimbursed_date: day(4, 5) })],
+      [RE]: [doc(3, { paid_by_user: ANNA, total: 10, total_vat: 0, document_type: { id: 2, name: 'Tiquet' } })],
+    });
+    const anna = treasury.find((r) => r.contact === 'anna');
+    expect(anna.settle).toEqual({
+      kind: 'reimbursement',
+      id: 'received-invoices.1',
+      documents: [{ kind: 'received-invoices', id: 1 }, { kind: 'received-expenses', id: 3 }],
+    });
+    expect(treasury.find((r) => r.contact === 'pere').settle).toBeUndefined();
+    const { candidatesFromForecast } = require('../src/api/bank-movement/services/matching');
+    const candidates = candidatesFromForecast(treasury.map((r) => ({ ...r, datef: r.datef })));
+    expect(candidates.find((c) => c.settle && c.settle.kind === 'reimbursement')).toMatchObject({ amount: -131, pending: true });
   });
 });
