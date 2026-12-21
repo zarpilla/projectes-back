@@ -9,6 +9,33 @@
 const { createCoreController } = require('@strapi/strapi').factories;
 const { adaptCtxQuery } = require('../../../services/query-adapter');
 const { notifyMentioned } = require('../../task/services/notify');
+const notifications = require('../../../services/notifications');
+
+/**
+ * The card's red dot (issues/462): a comment reaches the people on the task
+ * and those it mentions, never its author.
+ */
+async function notifyComment(comment, author) {
+  if (!comment || !comment.task) return;
+  const task = await strapi.db.query('api::task.task').findOne({
+    where: { id: comment.task.id },
+    select: ['id', 'name', 'archived'],
+    populate: { users_permissions_users: { select: ['id'] } },
+  });
+  if (!task || task.archived) return;
+  const mentioned = (comment.mentions || []).map((u) => u.id);
+  const people = [...(task.users_permissions_users || []).map((u) => u.id), ...mentioned];
+  const text = `${task.name || 'Tasca'}: ${comment.text || ''}`;
+  for (const id of new Set(people)) {
+    await notifications.notify('task', task.id, [id], {
+      actor: author,
+      event: mentioned.includes(id) ? 'mention' : 'comment',
+      text,
+    });
+  }
+  // writing on it is having seen it
+  await notifications.clear('task', task.id, author);
+}
 
 const UID = 'api::task-comment.task-comment';
 
@@ -39,6 +66,15 @@ module.exports = createCoreController(UID, ({ strapi }) => ({
       if (comment.task) await notifyMentioned(comment.task, comment, people, ctx.state.user);
     } catch (error) {
       strapi.log.error(`task comment mention email: ${error.message}`);
+    }
+    try {
+      const comment = await strapi.db.query(UID).findOne({
+        where: { id: response.data.id },
+        populate: { mentions: { select: ['id'] }, task: { select: ['id'] } },
+      });
+      await notifyComment(comment, ctx.state.user.id);
+    } catch (error) {
+      strapi.log.error(`task comment notification: ${error.message}`);
     }
     return response;
   },

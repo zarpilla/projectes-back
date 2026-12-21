@@ -40,6 +40,9 @@
     "sender_user_id": {
       "type": "integer"
     },
+    "assigned_user_id": {
+      "type": "integer"
+    },
     "subject": {
       "type": "string"
     },

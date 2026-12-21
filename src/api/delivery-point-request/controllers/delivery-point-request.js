@@ -19,6 +19,7 @@
 const { createCoreController } = require('@strapi/strapi').factories;
 const { adaptCtxQuery } = require('../../../services/query-adapter');
 const { appPermissionsOf } = require('../../../services/app-permissions');
+const notifications = require('../../../services/notifications');
 
 const UID = 'api::delivery-point-request.delivery-point-request';
 const STATUSES = ['approved', 'rejected'];
@@ -88,6 +89,24 @@ function archiveFilter(archived) {
  */
 const PENDING = { $or: [{ answered: { $eq: false } }, { answered: { $null: true } }] };
 
+const STATUS_LABELS = { approved: 'Aprovada', rejected: 'Rebutjada' };
+
+/** The member's notification when the office decides or answers (issues/462). */
+async function notifyMember(before, changes, actorId) {
+  const member = before.user && before.user.id;
+  if (!member) return;
+  const decided = 'status' in changes && (changes.status || null) !== (before.status || null);
+  const answered = 'answer' in changes && (changes.answer || null) !== (before.answer || null);
+  if (!decided && !answered) return;
+  const place = [before.trade_name, before.city].filter(Boolean).join(', ');
+  const what = decided ? STATUS_LABELS[changes.status] || 'Pendent' : changes.answer || 'Resposta esborrada';
+  await notifications.notify('point_request', before.id, [member], {
+    actor: actorId,
+    event: decided ? 'state' : 'reply',
+    text: place ? `${place}: ${what}` : what,
+  });
+}
+
 module.exports = createCoreController(UID, () => ({
   /**
    * GET /delivery-point-requests/pending → `{ count }` (issues/490, Joel): the
@@ -148,8 +167,12 @@ module.exports = createCoreController(UID, () => ({
     Object.assign(payload, changes);
     if (!ctx.request.body.data) ctx.request.body = { data: payload };
     const where = /^\d+$/.test(String(ctx.params.id)) ? { id: Number(ctx.params.id) } : { documentId: ctx.params.id };
-    const before = 'status' in changes ? await strapi.db.query(UID).findOne({ where }) : null;
+    const answers = 'status' in changes || 'answer' in changes;
+    const before = answers ? await strapi.db.query(UID).findOne({ where, populate: { user: { select: ['id'] } } }) : null;
     const res = await super.update(ctx);
+    // the member hears in the app when the office decides or answers her
+    // request (issues/462); archiving it or linking its point is the office's own
+    if (before) await notifyMember(before, changes, userId);
     if (before && changes.status && changes.status !== before.status) {
       try {
         await strapi.service(UID).sendDecisionEmail(before.id);

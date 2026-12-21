@@ -15,13 +15,14 @@
  */
 
 const { categoryIdOf } = require('../../incidence/utils/category');
+const { setCurrentUserId } = require('../../incidence/utils/updater');
 
 const processIncidences = async (orderId, incidences, trackingUser) => {
   try {
     // Get existing incidences for this order
     const existingIncidences = await strapi.db
       .query('api::incidence.incidence')
-      .findMany({ where: { order: orderId } });
+      .findMany({ where: { order: orderId }, populate: { category: { select: ['id'] } } });
 
     // Create a map of existing incidences by ID for quick lookup
     const existingMap = new Map(existingIncidences.map((inc) => [inc.id, inc]));
@@ -51,6 +52,16 @@ const processIncidences = async (orderId, incidences, trackingUser) => {
             }
           }
 
+          // the order form sends every incidence of the order on each save: one
+          // it didn't change is not written, or it would mail and notify a
+          // change nobody made (issues/462)
+          const unchanged =
+            (updateData.description ?? null) === (existing.description ?? null) &&
+            (updateData.state ?? null) === (existing.state ?? null) &&
+            (!updateData.category || (existing.category && existing.category.id === updateData.category));
+          if (unchanged) continue;
+          // who changed it, for the lifecycle's mail and notifications (issues/462)
+          if (trackingUser) setCurrentUserId(trackingUser.id);
           await strapi.db
             .query('api::incidence.incidence')
             .update({ where: { id: incidence.id }, data: updateData });

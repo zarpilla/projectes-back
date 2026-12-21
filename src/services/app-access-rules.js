@@ -62,6 +62,8 @@ allow('plugin::users-permissions.user', ['defaultPickup', 'updateDefaultPickup']
 allow('plugin::users-permissions.user', ['defaultPickups'], ORDERS_ADMIN);
 allow(api('me'), ['find', 'ticketsLogin', 'docsLogin'], ANY);
 allow(api('logo'), READ, ANY);
+// her own notifications: the menu's red counters (issues/462)
+allow(api('notification'), ['counts', 'mine', 'markRead'], ANY);
 
 // Catalogs read by the logistics and hours screens, and by the landing page
 // every user goes through after login (Home.vue).

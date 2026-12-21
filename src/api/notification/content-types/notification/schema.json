@@ -1,0 +1,38 @@
+{
+  "kind": "collectionType",
+  "collectionName": "notifications",
+  "info": {
+    "singularName": "notification",
+    "pluralName": "notifications",
+    "displayName": "Notification",
+    "description": "What a person has not seen yet (issues/462): one row per person and element, deleted when she opens or changes it"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "recipient": {
+      "type": "integer",
+      "required": true
+    },
+    "kind": {
+      "type": "enumeration",
+      "enum": ["incidence", "point_request", "invoice", "inbox", "task"],
+      "required": true
+    },
+    "item": {
+      "type": "integer",
+      "required": true
+    },
+    "event": {
+      "type": "string"
+    },
+    "text": {
+      "type": "string"
+    },
+    "actor": {
+      "type": "integer"
+    }
+  }
+}

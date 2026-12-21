@@ -15,6 +15,8 @@ const { getMe, getFrontUrl } = require('../../../../services/me-settings');
 const { escapeHtml: esc } = require('../../../../services/email-body');
 // sent after the commit, not awaited: a slow SMTP server held the save
 const afterCommit = require('../../../../services/after-commit');
+// the red counter of «Incidències» (issues/462)
+const { notifyIncidence } = require('../../utils/notify');
 
 const INCIDENCE = 'api::incidence.incidence';
 
@@ -22,6 +24,7 @@ module.exports = {
   async afterCreate(event) {
     const incidence = event.result;
     afterCommit(() => sendIncidenceEmail(incidence, 'created'), 'incidence creation email');
+    afterCommit(() => notifyIncidence(incidence.id, 'created'), 'incidence creation notification');
   },
   // How many replies the incidence had, to tell in afterUpdate whether this
   // update added one (issues/154).
@@ -34,6 +37,7 @@ module.exports = {
         .findOne({ where, populate: { incidence_response: true } });
       if (before && event.state) {
         event.state.replyCount = (before.incidence_response || []).length;
+        event.state.stateBefore = before.state;
       }
     } catch (error) {
       console.error('Error reading incidence replies before update:', error);
@@ -43,9 +47,14 @@ module.exports = {
     const currentUserId = updater.consumeCurrentUserId();
     const replyCount = event.state ? event.state.replyCount : undefined;
     const incidence = event.result;
+    const stateBefore = event.state ? event.state.stateBefore : undefined;
     afterCommit(
       () => sendIncidenceEmail(incidence, 'updated', currentUserId, replyCount),
       'incidence update email',
+    );
+    afterCommit(
+      () => notifyIncidence(incidence.id, 'updated', { actorId: currentUserId, replyCountBefore: replyCount, stateBefore }),
+      'incidence update notification',
     );
   },
 };
@@ -135,8 +144,12 @@ async function sendIncidenceEmail(incidence, action, updaterId = null, replyCoun
   if (replyAdded) {
     recipients = replyRecipients(replies[replies.length - 1], updaterId, orderOwner, me);
   } else if (action === 'created') {
-    recipients = me.contact_form_email.split(',').map((e) => e.trim());
-    if (orderOwner && orderOwner.email) recipients.push(orderOwner.email);
+    // the office hears about a new incidence in the app now, not by e-mail
+    // (issues/462, Joel 2026-12-18): only the order's owner, if someone else opened it
+    const creatorId = fullIncidence.created_user ? fullIncidence.created_user.id : null;
+    if (orderOwner && orderOwner.email && String(orderOwner.id) !== String(creatorId)) {
+      recipients = [orderOwner.email];
+    }
   } else if (action === 'updated') {
     if (updaterId && orderOwner && String(updaterId) === String(orderOwner.id)) {
       recipients = me.contact_form_email.split(',').map((e) => e.trim());
