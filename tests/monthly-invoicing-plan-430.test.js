@@ -2,7 +2,7 @@
 
 /**
  * issues/430 (Joel, la Diligència): the automatic monthly invoicing, its pure
- * part. Second-to-last working day at 14:10; every order expected in the month
+ * part. Second-to-last working day at 16:00; every order expected in the month
  * not cancelled (the user's decision, 2026-11-12) plus the earlier months'
  * ones still not invoiced, under «Serveis pendents mes de …»; one draft per
  * member dated the month's last day, on the quarter's logistics project
@@ -29,10 +29,11 @@ describe('when it runs (issues/430)', () => {
     expect(plan.invoicingDayOf('2026-12', rules(['2026-12-31']))).toBe('2026-12-29');
   });
 
-  it('is due from 14:10 in the tenant zone on that day, for the rest of the month', () => {
-    // 13:05 UTC is 14:05 in Madrid (CET): not yet
-    expect(plan.dueRun(new Date('2026-11-27T13:05:00Z'), rules())).toMatchObject({ due: false, month: '2026-11', day: '2026-11-27', at: '2026-11-27 14:10' });
-    expect(plan.dueRun(new Date('2026-11-27T13:10:00Z'), rules()).due).toBe(true);
+  it('is due from 16:00 in the tenant zone on that day, for the rest of the month (issues/507)', () => {
+    // 13:15 UTC is 14:15 in Madrid (CET): the old 14:10 run, not due any more
+    expect(plan.dueRun(new Date('2026-11-27T13:15:00Z'), rules())).toMatchObject({ due: false, month: '2026-11', day: '2026-11-27', at: '2026-11-27 16:00' });
+    expect(plan.dueRun(new Date('2026-11-27T14:59:00Z'), rules()).due).toBe(false);
+    expect(plan.dueRun(new Date('2026-11-27T15:00:00Z'), rules()).due).toBe(true);
     expect(plan.dueRun(new Date('2026-11-30T09:00:00Z'), rules()).due).toBe(true);
     // the 1st of the next month is another month, not yet due
     expect(plan.dueRun(new Date('2026-12-01T10:00:00Z'), rules())).toMatchObject({ due: false, month: '2026-12' });

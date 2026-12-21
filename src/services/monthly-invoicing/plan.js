@@ -6,7 +6,7 @@
  * and writes the data.
  *
  * When: the second-to-last working day of the month (the «Dies laborables» of
- * Configuració and the holidays for everyone), from 14:10 in the tenant's
+ * Configuració and the holidays for everyone), from 16:00 in the tenant's
  * zone. Every order of the month is in by then, even if some are still to be
  * delivered on the last day.
  *
@@ -29,8 +29,8 @@ const moment = require('moment');
 const { previousWorkingDay, wallClockOf } = require('../late-order');
 const { orderDiscountedPrice } = require('../../api/order/services/final-price');
 
-const RUN_HOUR = 14;
-const RUN_MINUTE = 10;
+const RUN_HOUR = 16;
+const RUN_MINUTE = 0;
 const SKIPPED = ['cancelled'];
 
 const round2 = (n) => Math.round(n * 100) / 100;
@@ -53,7 +53,7 @@ function invoicingDayOf(month, rules) {
 }
 
 /**
- * Whether the month's run is due at `now`: on or after its day at 14:10 in the
+ * Whether the month's run is due at `now`: on or after its day at 16:00 in the
  * tenant's zone, in the same month (a server down that afternoon runs it later
  * that month, never the next one). `{ due, month, day }`.
  */
