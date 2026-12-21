@@ -243,3 +243,38 @@ describe('relation operations (issues/377)', () => {
     });
   });
 });
+
+/*
+ * 2026-12-17 to 21: a received invoice filled from its PDF («Omple dades» with
+ * the file attached) could not be created on four tenants (Diligència, Miceli,
+ * Arran de terra, Resilience). The form put the POST /api/upload answer in
+ * `documents`, and v5 rejected it: «400 Invalid key isUrlSigned at documents».
+ */
+describe('media fields carry file ids', () => {
+  const attributes = {
+    documents: { type: 'media', multiple: true },
+    pdf: { type: 'media', multiple: false },
+  };
+  const cleanDoc = (data) => cleanPayload(data, attributes, strapi, true, 0, false);
+  const uploaded = {
+    id: 1704,
+    documentId: 'dp8pldie9ti7oedhr4prd6wb',
+    name: 'SOMCONNEXIÓ_SERV_2026_186612_DESEMBRE.pdf',
+    url: '/uploads/x.pdf',
+    isUrlSigned: false,
+    createdAt: 'x',
+  };
+
+  test('file objects from the upload answer become their ids', () => {
+    expect(cleanDoc({ documents: [uploaded, { id: '12', name: 'b.pdf' }] })).toEqual({ documents: [1704, 12] });
+  });
+
+  test('a single media field too', () => {
+    expect(cleanDoc({ pdf: uploaded })).toEqual({ pdf: 1704 });
+  });
+
+  test('ids, null and an empty list pass unchanged', () => {
+    expect(cleanDoc({ documents: [5, 6], pdf: null })).toEqual({ documents: [5, 6], pdf: null });
+    expect(cleanDoc({ documents: [] })).toEqual({ documents: [] });
+  });
+});

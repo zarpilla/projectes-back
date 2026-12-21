@@ -267,6 +267,27 @@ function normalizeRelationRefs(value) {
   return preferNumericId(value);
 }
 
+/**
+ * A media field takes file ids. The frontend sends the file objects it got back
+ * from POST /api/upload (or loaded with the document), and v5 validates every
+ * key of them: `isUrlSigned`, which the upload answer carries, is no file
+ * attribute, so creating a document with its PDF attached answered
+ * «400 Invalid key isUrlSigned at documents» (2026-12-17 to 21,
+ * received invoices filled from their PDF on four tenants). Reduce each file to
+ * its id; anything else (a bare id, a `{ documentId }`) passes unchanged.
+ */
+function mediaRef(entry) {
+  if (entry && typeof entry === 'object' && !Array.isArray(entry) && /^[1-9]\d*$/.test(String(entry.id))) {
+    return Number(entry.id);
+  }
+  return entry;
+}
+
+function mediaRefs(value) {
+  if (Array.isArray(value)) return value.map(mediaRef);
+  return mediaRef(value);
+}
+
 const RELATION_OPERATIONS = ['connect', 'disconnect', 'set'];
 const isRelationOperation = (value) =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value) && RELATION_OPERATIONS.some((op) => op in value);
@@ -295,6 +316,10 @@ function cleanPayload(value, attributes, strapi, isRoot, depth, keepMarkers) {
     // cleared the relation and slipped past the app permissions' checks.
     if (def.type === 'relation' && isRelationOperation(value[key])) {
       clean[key] = value[key];
+      continue;
+    }
+    if (def.type === 'media') {
+      clean[key] = mediaRefs(value[key]);
       continue;
     }
     const nested = attributesFor(def, strapi);
