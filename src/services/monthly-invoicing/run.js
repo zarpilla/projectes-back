@@ -8,7 +8,7 @@
  * records the run. The rules are in plan.js.
  *
  * - The cron (config/cron.js) calls maybeRun() every 10 minutes: the month's
- *   run starts once, on its day from 14:10 (a run of the month already
+ *   run starts once, on its day from 16:00 (a run of the month already
  *   recorded, whatever its result, is not repeated by the cron).
  * - The office can preview a month (nothing written) and run it by hand
  *   (Logística › Facturar); a run by hand takes what is still to invoice.
