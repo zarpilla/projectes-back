@@ -1606,6 +1606,7 @@ export interface ApiInvoiceInboxInvoiceInbox extends Struct.CollectionTypeSchema
     draftAndPublish: false;
   };
   attributes: {
+    assigned_user_id: Schema.Attribute.Integer;
     body_text: Schema.Attribute.Text;
     contact: Schema.Attribute.Relation<'oneToOne', 'api::contact.contact'>;
     createdAt: Schema.Attribute.DateTime;
@@ -1862,6 +1863,36 @@ export interface ApiMonthMonth extends Struct.CollectionTypeSchema {
     month_number: Schema.Attribute.String;
     name: Schema.Attribute.String;
     publishedAt: Schema.Attribute.DateTime;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> & Schema.Attribute.Private;
+  };
+}
+
+export interface ApiNotificationNotification extends Struct.CollectionTypeSchema {
+  collectionName: 'notifications';
+  info: {
+    description: 'What a person has not seen yet (issues/462): one row per person and element, deleted when she opens or changes it';
+    displayName: 'Notification';
+    pluralName: 'notifications';
+    singularName: 'notification';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    actor: Schema.Attribute.Integer;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> & Schema.Attribute.Private;
+    event: Schema.Attribute.String;
+    item: Schema.Attribute.Integer & Schema.Attribute.Required;
+    kind: Schema.Attribute.Enumeration<['incidence', 'point_request', 'invoice', 'inbox', 'task']> &
+      Schema.Attribute.Required;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<'oneToMany', 'api::notification.notification'> &
+      Schema.Attribute.Private;
+    publishedAt: Schema.Attribute.DateTime;
+    recipient: Schema.Attribute.Integer & Schema.Attribute.Required;
+    text: Schema.Attribute.String;
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> & Schema.Attribute.Private;
   };
@@ -4146,6 +4177,7 @@ declare module '@strapi/strapi' {
       'api::me.me': ApiMeMe;
       'api::member-notice.member-notice': ApiMemberNoticeMemberNotice;
       'api::month.month': ApiMonthMonth;
+      'api::notification.notification': ApiNotificationNotification;
       'api::order.order': ApiOrderOrder;
       'api::orders-import.orders-import': ApiOrdersImportOrdersImport;
       'api::payment-method.payment-method': ApiPaymentMethodPaymentMethod;

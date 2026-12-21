@@ -13,9 +13,12 @@ const { importEmail, inboxSettings, saveInboxSenders, reparseItem } = require('.
 const { adaptCtxQuery } = require('../../../services/query-adapter');
 const notifications = require('../../../services/notifications');
 const { numericId } = require('../../../middlewares/v3-compat');
+const { appPermissionsOf } = require('../../../services/app-permissions');
 
 const UID = 'api::invoice-inbox.invoice-inbox';
 const USER = 'plugin::users-permissions.user';
+// who can open the Safata (full access, as the received invoices)
+const REVIEWERS = ['projects', 'admin'];
 
 /** The person an item is assigned to, from what the screen sends: a user id or null. */
 function assigneeOf(value) {
@@ -69,6 +72,11 @@ module.exports = createCoreController('api::invoice-inbox.invoice-inbox', () => 
       if (assignee) {
         const user = await strapi.db.query(USER).findOne({ where: { id: assignee }, select: ['id', 'blocked'] });
         if (!user || user.blocked) return ctx.badRequest('Persona desconeguda');
+        // only someone who can open the Safata: she could never clear it otherwise
+        const permissions = await appPermissionsOf(assignee);
+        if (!REVIEWERS.some((p) => permissions.includes(p))) {
+          return ctx.badRequest('Aquesta persona no pot revisar la safata de factures');
+        }
       }
       payload.assigned_user_id = assignee;
       if (!body.data) ctx.request.body = { data: payload };

@@ -61,17 +61,17 @@ async function notify(kind, item, recipients, { actor = null, event = null, text
 }
 
 /**
- * The element is seen: by one person (`user`), or by everybody when the
- * element is gone or settled (user null).
+ * The element is seen: by one person (`user`), by several (an array of ids),
+ * or by everybody when the element is gone or settled (user null).
  */
 async function clear(kind, items, user = null) {
   const itemIds = ids(Array.isArray(items) ? items : [items]);
   if (!KINDS.includes(kind) || !itemIds.length) return 0;
   const where = { kind, item: { $in: itemIds } };
-  const userId = toId(user);
   if (user !== null && user !== undefined) {
-    if (!userId) return 0;
-    where.recipient = userId;
+    const userIds = ids(Array.isArray(user) ? user : [user]);
+    if (!userIds.length) return 0;
+    where.recipient = userIds.length === 1 ? userIds[0] : { $in: userIds };
   }
   try {
     const res = await strapi.db.query(UID).deleteMany({ where });
@@ -125,11 +125,13 @@ async function mine(user, kind = null) {
 
 /**
  * The active users that hold one of these app permissions (e.g. the
- * logistics office, `orders_admin`). Few users per tenant: read and filtered here.
+ * logistics office, `orders_admin`).
  */
 async function usersWithPermission(permissions) {
   const wanted = Array.isArray(permissions) ? permissions : [permissions];
+  // filtered in SQL: a logistics tenant has hundreds of member users (review of issues/462)
   const users = await strapi.db.query(USER).findMany({
+    where: { permissions: { permission: { $in: wanted } } },
     select: ['id', 'blocked'],
     populate: { permissions: true },
   });

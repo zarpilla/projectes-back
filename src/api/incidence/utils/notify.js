@@ -11,7 +11,8 @@
  *   created it and the order's owner; the office too when the change comes
  *   from outside the office (a member's reply). Never whoever made it.
  *
- * Whoever changes it has seen it: her own notification goes.
+ * Whoever changes it has seen it: her own notification goes; when she is
+ * from the office, the whole office's go (they share the incidence queue).
  */
 const { notify, clear, usersWithPermission, toId } = require('../../../services/notifications');
 
@@ -58,8 +59,14 @@ async function notifyIncidence(incidenceId, action, { actorId = null, replyCount
     (action === 'created' ? toId(incidence.created_user) : null);
 
   const office = await usersWithPermission('orders_admin');
+  const byOffice = !!actor && office.includes(actor);
+  // the office handles it together: once one of them answers or changes it,
+  // what it had pending on it is seen for all of them (review of issues/462:
+  // the office's counters only ever grew); the creator and the owner hear
+  // about this change below
+  if (byOffice && action !== 'created') await clear('incidence', incidence.id, office);
   const people = [toId(incidence.created_user), incidence.order ? toId(incidence.order.owner) : null];
-  if (action === 'created' || !actor || !office.includes(actor)) people.push(...office);
+  if (action === 'created' || !byOffice) people.push(...office);
 
   const written = await notify('incidence', incidence.id, people, {
     actor,

@@ -20,6 +20,17 @@ const { notifyIncidence } = require('../../utils/notify');
 
 const INCIDENCE = 'api::incidence.incidence';
 
+/** The logged-in user of the request this write runs in, if any. */
+function requestUserId() {
+  try {
+    const ctx = strapi.requestContext && strapi.requestContext.get();
+    const user = ctx && ctx.state && ctx.state.user;
+    return user && user.id ? user.id : null;
+  } catch {
+    return null;
+  }
+}
+
 module.exports = {
   async afterCreate(event) {
     const incidence = event.result;
@@ -44,7 +55,11 @@ module.exports = {
     }
   },
   async afterUpdate(event) {
-    const currentUserId = updater.consumeCurrentUserId();
+    // who made the change: the request's own user (async-local), not only the
+    // process-wide bridge, which a concurrent write could overwrite (issues/462
+    // review); the bridge is still consumed so it never leaks to the next update
+    const bridged = updater.consumeCurrentUserId();
+    const currentUserId = requestUserId() || bridged;
     const replyCount = event.state ? event.state.replyCount : undefined;
     const incidence = event.result;
     const stateBefore = event.state ? event.state.stateBefore : undefined;

@@ -229,14 +229,19 @@ describe('incidences', () => {
     expect(db.notes.map((r) => r.recipient).sort()).toEqual([2, 7]);
   });
 
-  it('the office replies or changes the state: only the creator and the owner, and it is seen by the office member', async () => {
+  it('the office replies or changes the state: only the creator and the owner hear about it, and it is seen by the whole office', async () => {
+    // review of 2026-12-21: B and C kept the incidence A had handled (closed too),
+    // so the office's counters only ever grew
     const replied = incidence({ order: { id: 300, owner: { id: 8 } }, incidence_response: [{ text: 'Ho mirem', user: { id: 1 } }] });
     const db = setup({ users, rows: { 'api::incidence.incidence': [replied] } });
     const n = require('../src/services/notifications');
     await n.notify('incidence', 40, [1, 2], { actor: 7 });
+    await n.notify('incidence', 41, [2], { actor: 7 });
     const { notifyIncidence } = require('../src/api/incidence/utils/notify');
     await notifyIncidence(40, 'updated', { actorId: 1, replyCountBefore: 0, stateBefore: 'open' });
-    expect(db.notes.map((r) => r.recipient).sort()).toEqual([2, 7, 8]);
+    expect(db.notes.filter((r) => r.item === 40).map((r) => r.recipient).sort()).toEqual([7, 8]);
+    // another incidence of the office stays
+    expect(db.notes.filter((r) => r.item === 41).map((r) => r.recipient)).toEqual([2]);
     expect(db.notes.find((r) => r.recipient === 7)).toMatchObject({ event: 'reply', text: 'Comanda #300: Ho mirem' });
   });
 
@@ -370,7 +375,7 @@ describe('member invoices', () => {
 });
 
 describe('inbox invoices assigned to a person', () => {
-  function load(stored, users = [{ id: 4 }, { id: 5, blocked: true }]) {
+  function load(stored, users = [{ id: 4, permissions: perms('projects') }, { id: 5, blocked: true }, { id: 6, permissions: perms('orders') }]) {
     const db = setup({ users, rows: { 'api::invoice-inbox.invoice-inbox': [stored] } });
     mockCore(async () => ({ data: {} }));
     const ctrl = require('../src/api/invoice-inbox/controllers/invoice-inbox');
@@ -396,6 +401,12 @@ describe('inbox invoices assigned to a person', () => {
     const { ctrl, db } = load(item);
     expect(await ctrl.update(ctx({ assigned_user_id: 5 }))).toEqual({ error: 'Persona desconeguda' });
     expect(await ctrl.update(ctx({ assigned_user_id: 'x' }))).toEqual({ error: 'Persona desconeguda' });
+    expect(db.notes).toEqual([]);
+  });
+
+  it('refuses someone who cannot open the Safata (a member): she could never clear it', async () => {
+    const { ctrl, db } = load(item);
+    expect(await ctrl.update(ctx({ assigned_user_id: 6 }))).toEqual({ error: 'Aquesta persona no pot revisar la safata de factures' });
     expect(db.notes).toEqual([]);
   });
 
@@ -432,5 +443,102 @@ describe('tasks: the red dot on the card', () => {
       [9, 'mention'],
     ]);
     expect(db.notes[0].text).toBe('Inventari: Ho fas tu?');
+  });
+});
+
+describe('review of 2026-12-21', () => {
+  it('the incidence lifecycle takes the author from the request, not from the shared bridge', async () => {
+    jest.resetModules();
+    const calls = [];
+    global.strapi = {
+      log: { error: () => {} },
+      requestContext: { get: () => ({ state: { user: { id: 7 } } }) },
+      db: { query: () => ({ findOne: async () => null }), inTransaction: () => false },
+    };
+    jest.doMock('../src/services/after-commit', () => (task) => task());
+    jest.doMock('../src/api/incidence/utils/notify', () => ({
+      notifyIncidence: async (...args) => calls.push(args),
+    }));
+    jest.doMock('../src/services/me-settings', () => ({ getMe: async () => null, getFrontUrl: async () => '' }));
+    const updater = require('../src/api/incidence/utils/updater');
+    const lifecycle = require('../src/api/incidence/content-types/incidence/lifecycles');
+    // a concurrent write left someone else in the bridge
+    updater.setCurrentUserId(1);
+    await lifecycle.afterUpdate({ result: { id: 40 }, state: { replyCount: 0, stateBefore: 'open' } });
+    expect(calls[0]).toEqual([40, 'updated', { actorId: 7, replyCountBefore: 0, stateBefore: 'open' }]);
+    // and the bridge never leaks to the next update
+    expect(updater.consumeCurrentUserId()).toBe(null);
+  });
+
+  it('the office is read in SQL by its permission, and blocked users are left out', async () => {
+    setup();
+    const seen = [];
+    const base = global.strapi.db.query;
+    global.strapi.db.query = (uid) =>
+      uid === USER
+        ? { findMany: async (args) => (seen.push(args), [{ id: 1, permissions: perms('orders_admin') }, { id: 2, blocked: true, permissions: perms('orders_admin') }]) }
+        : base(uid);
+    const n = require('../src/services/notifications');
+    expect(await n.usersWithPermission('orders_admin')).toEqual([1]);
+    expect(seen[0].where).toEqual({ permissions: { permission: { $in: ['orders_admin'] } } });
+  });
+
+  it('the order form does not rewrite an incidence it did not change (no mail, no notification)', async () => {
+    jest.resetModules();
+    const updates = [];
+    global.strapi = {
+      db: {
+        query: () => ({
+          findMany: async () => [{ id: 9, description: 'Caixa', state: 'open', category: { id: 3 } }],
+          update: async (args) => updates.push(args),
+          create: async ({ data }) => ({ id: 99, ...data }),
+        }),
+      },
+    };
+    const { processIncidences } = require('../src/api/order/services/order-incidences');
+    await processIncidences(5, [{ id: 9, description: 'Caixa', state: 'open', category: 3 }], { id: 1 });
+    expect(updates).toEqual([]);
+    await processIncidences(5, [{ id: 9, description: 'Caixa', state: 'closed', category: { id: 3 } }], { id: 1 });
+    expect(updates).toHaveLength(1);
+    expect(updates[0].data).toMatchObject({ state: 'closed', closed_user: 1 });
+  });
+
+  describe('a task given to someone', () => {
+    function load(before, after) {
+      const db = setup({ users: [] });
+      const reads = [before, after];
+      const baseQuery = global.strapi.db.query;
+      global.strapi.db.query = (uid) =>
+        uid === 'api::task.task' ? { findOne: async () => reads.shift() } : baseQuery(uid);
+      jest.doMock('../src/api/task/services/notify', () => ({
+        ...jest.requireActual('../src/api/task/services/notify'),
+        notifyAssigned: async () => {},
+        dropAssigned: async () => {},
+      }));
+      mockCore(async () => ({ data: {} }));
+      const ctrl = require('../src/api/task/controllers/task');
+      return { ctrl, db };
+    }
+    const task = (people, extra = {}) => ({ id: 12, name: 'Inventari', archived: false, users_permissions_users: people.map((id) => ({ id, email: `${id}@x` })), ...extra });
+    const ctx = (user) => ({ params: { id: 'doc12' }, query: {}, state: { user: { id: user } } });
+
+    it('reaches the people added by someone else, not who saved it; who leaves it loses it', async () => {
+      const { ctrl, db } = load(task([3, 4]), task([3, 5, 6]));
+      const n = require('../src/services/notifications');
+      await n.notify('task', 12, [4, 3], { event: 'comment' });
+      await ctrl.update(ctx(6));
+      expect(db.notes.map((r) => [r.recipient, r.event]).sort()).toEqual([
+        [3, 'comment'],
+        [5, 'assigned'],
+      ]);
+    });
+
+    it('saving it is having seen it', async () => {
+      const { ctrl, db } = load(task([3]), task([3]));
+      const n = require('../src/services/notifications');
+      await n.notify('task', 12, [3], { event: 'comment' });
+      await ctrl.update(ctx(3));
+      expect(db.notes).toEqual([]);
+    });
   });
 });
