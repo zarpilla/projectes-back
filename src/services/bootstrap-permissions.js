@@ -128,6 +128,8 @@ async function importSeedPermissions() {
     // (v3's `<type>.count` actions have no v5 equivalent — the frontend's
     // `/count` calls are served from the list endpoint's meta.pagination.total.)
     config: ['find'],
+    // issues/462: her own notifications (the menu's red counters)
+    notification: ['counts', 'mine', 'markRead'],
     // issues/307: the read cache's stats and «Buida la memòria cau» (isAdmin on the routes)
     'read-cache': ['stats', 'clear'],
     // «Còpia de seguretat»: last night's database dump (isAdmin on the routes)
@@ -343,9 +345,10 @@ async function importSeedPermissions() {
     // users-permissions plugin actions for authenticated users
     // (merged into the SAME call because updateRole REPLACES the role's set)
     // home/updateHome: the person's own Inici (services/user-home.js)
+    // tours/updateTours: the guided tours they have seen (services/user-tours.js)
     // defaultPickup(s)/updateDefaultPickup: the member's default warehouse (issues/361)
     user: [
-      'find', 'findOne', 'create', 'update', 'count', 'me', 'home', 'updateHome',
+      'find', 'findOne', 'create', 'update', 'count', 'me', 'home', 'updateHome', 'tours', 'updateTours',
       'defaultPickup', 'updateDefaultPickup', 'defaultPickups',
     ],
     // POST /api/auth/logout revokes the refresh session (needs a Bearer token).

@@ -196,17 +196,18 @@ const FIELD_HELP = {
     capital_goods: "Marcat: l'IVA de les factures rebudes d'aquest tipus va a les caselles de béns d'inversió del model 303 (30/31).",
   },
   'festive-type': {
-    personal: "Marcat: cada persona en té els seus dies (p. ex. festiu local). Sense marcar: festius per a totes (estatals, autonòmics).",
+    personal: "Marcat: cada persona en té els seus dies (p. ex. festiu local), que s'apunten amb el botó «Absència» d'Hores. Sense marcar: festius per a totes (estatals, autonòmics), que s'afegeixen a «Festius de totes».",
     max: "Dies a l'any que en té cada persona. Es pot canviar per a una persona a «Festius d'usuari».",
   },
   // issues/477: entered with the «Absència» button of Hores dedicades
   'absence-type': {
-    name: "Es tria amb el botó «Absència» d'Hores dedicades. Com els festius, els dies es resten a Hores anuals i al Saldo d'hores.",
+    name: "Es tria amb el botó «Absència» d'Hores. Com els festius, els dies es resten a Hores anuals i al Saldo d'hores.",
     max: "Dies a l'any que en té cada persona (p. ex. vacances 23). Buit: sense màxim (baixes, permisos). Es pot canviar per a una persona a «Festius d'usuari».",
   },
-  // issues/310: the holidays for everyone; a person's own are set in Hores dedicades
+  // issues/310: the holidays for everyone, entered only here since issues/499;
+  // a person's own (festiu local) with the «Absència» button of Hores
   festive: {
-    festive_type: "Només els tipus per a totes. Els festius de cada persona i les absències es posen a Hores dedicades.",
+    festive_type: "Només els tipus per a totes. Els festius de cada persona (festiu local) i les absències es posen a Hores, amb el botó «Absència».",
   },
   'user-festive': {
     users_permissions_user: "Buit: el màxim de l'any per a totes (p. ex. 2027 té 9 festius estatals i 3 de Catalunya).",

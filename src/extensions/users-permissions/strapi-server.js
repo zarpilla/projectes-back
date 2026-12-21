@@ -23,7 +23,9 @@
  * the authenticated user (issues/307, services/authenticated-user-cache.js).
  *
  * GET/PUT /users/me/home keep each person's Inici (pinned menu entries and the
- * page opened after login) on their own user (services/user-home.js).
+ * page opened after login) on their own user (services/user-home.js), and
+ * GET/PUT /users/me/tours the guided tours they have seen (services/user-tours.js,
+ * issues/508).
  *
  * Every new password must meet services/password-policy (10 characters, not a
  * common one, not the person's or entity's name): the reset link, changing
@@ -37,6 +39,7 @@ const { isAppAdmin } = require('../../services/app-permissions');
 const { cachePermissionReads } = require('../../services/role-permissions-cache');
 const { cacheAuthenticatedUser } = require('../../services/authenticated-user-cache');
 const userHome = require('../../services/user-home');
+const userTours = require('../../services/user-tours');
 const userDefaultPickup = require('../../services/user-default-pickup');
 const loginAttempts = require('../../services/login-attempts');
 const { passwordProblem, contextFor } = require('../../services/password-policy');
@@ -100,13 +103,16 @@ module.exports = (plugin) => {
   });
   user.home = userHome.controllers.home;
   user.updateHome = userHome.controllers.updateHome;
+  // the guided tours seen (issues/508)
+  user.tours = userTours.controllers.tours;
+  user.updateTours = userTours.controllers.updateTours;
   // the member's default warehouse (issues/361)
   Object.assign(user, userDefaultPickup.controllers);
 
   const contentApi = plugin.routes && plugin.routes['content-api'];
   if (contentApi) {
     // before the plugin's own /users/:id routes
-    contentApi.routes = [...userHome.routes, ...userDefaultPickup.routes, ...contentApi.routes];
+    contentApi.routes = [...userHome.routes, ...userTours.routes, ...userDefaultPickup.routes, ...contentApi.routes];
   }
 
   const authFactory = plugin.controllers.auth;

@@ -21,6 +21,7 @@ const { taskEmailAllowed } = require('../services/email-gate');
 const { getMe, frontUrlOf } = require('../../../services/me-settings');
 const { nextTaskData } = require('../services/recurrence');
 const { newlyAssigned, removedFrom, notifyAssigned, dropAssigned } = require('../services/notify');
+const notifications = require('../../../services/notifications');
 
 const TASK_UID = 'api::task.task';
 const POPULATE_FULL = {
@@ -71,6 +72,17 @@ async function afterTaskSave(before, after, actor) {
   } catch (error) {
     strapi.log.error(`task ${after.id} assignment email: ${error.message}`);
   }
+  // the card's red dot (issues/462): a task given to her by someone else; who
+  // saves it has seen it, who leaves it has nothing to see
+  const actorId = actor && actor.id;
+  const beforeIds = new Set(((before && before.users_permissions_users) || []).map((u) => u.id));
+  const afterIds = new Set((after.users_permissions_users || []).map((u) => u.id));
+  const given = [...afterIds].filter((id) => !beforeIds.has(id) && id !== actorId);
+  if (!after.archived && given.length) {
+    await notifications.notify('task', after.id, given, { actor: actorId, event: 'assigned', text: after.name });
+  }
+  for (const id of beforeIds) if (!afterIds.has(id)) await notifications.clear('task', after.id, id);
+  if (before && actorId) await notifications.clear('task', after.id, actorId);
   if (!after.recurrence || after.recurrence_spawned || after.archived) return;
   const states = await strapi.db.query('api::task-state.task-state').findMany({ select: ['id', 'order'] });
   const doneId = doneStateId(states);
@@ -192,9 +204,10 @@ module.exports = createCoreController('api::task.task', ({ strapi }) => ({
   /**
    * GET /api/tasks/alerts?seen=<ISO>&today=<YYYY-MM-DD>
    * The Tasques menu dot of the logged-in person (issues/307): `{ overdue,
-   * fresh }` (services/alerts.js). `seen` is when she last opened Tasques,
-   * `today` her day (the browser's); both as the front had them. Her own data
-   * only: never cached per route (the read cache keys by role).
+   * fresh }`. `overdue` from services/alerts.js, `today` her day (the
+   * browser's); `fresh` the tasks with a red dot on their card, her task
+   * notifications (issues/462), no longer what came after `seen`. Her own
+   * data only: never cached per route (the read cache keys by role).
    */
   async alerts(ctx) {
     const me = ctx.state.user && ctx.state.user.id;
@@ -203,7 +216,7 @@ module.exports = createCoreController('api::task.task', ({ strapi }) => ({
       ? ctx.query.today
       : moment().format('YYYY-MM-DD');
     const seenAt = iso(ctx.query.seen);
-    const [tasks, states, mentions] = await Promise.all([
+    const [tasks, states, pending] = await Promise.all([
       strapi.db.query(TASK_UID).findMany({
         // a checklist item of hers can sit on a task of someone else
         where: {
@@ -220,13 +233,11 @@ module.exports = createCoreController('api::task.task', ({ strapi }) => ({
       }),
       // ordered as the front asked them: the done state is the last by order
       strapi.db.query('api::task-state.task-state').findMany({ select: ['id', 'order'], orderBy: { order: 'asc' } }),
-      strapi.db.query('api::task-comment.task-comment').findMany({
-        where: { mentions: { id: me }, ...(seenAt ? { createdAt: { $gt: seenAt } } : {}) },
-        select: ['id', 'createdAt'],
-        populate: { author: { select: ['id'] } },
-      }),
+      // what is new for her: the tasks with a red dot (issues/462)
+      notifications.counts(me),
     ]);
-    return taskAlerts({ tasks, states, mentions, me, seenAt, today });
+    const { overdue } = taskAlerts({ tasks, states, me, seenAt, today });
+    return { overdue, fresh: pending.task };
   },
 
   /**

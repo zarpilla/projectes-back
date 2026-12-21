@@ -113,6 +113,10 @@
       "type": "json",
       "private": true
     },
+    "tours": {
+      "type": "json",
+      "private": true
+    },
     "default_pickup": {
       "type": "relation",
       "relation": "manyToOne",

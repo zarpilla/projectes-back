@@ -152,7 +152,8 @@ describe('the monthly run (issues/430)', () => {
 });
 
 describe('the cron (issues/430)', () => {
-  const DUE = new Date('2026-10-29T13:30:00Z');
+  // 16:30 in Madrid (CET): after the 16:00 run time (issues/507)
+  const DUE = new Date('2026-10-29T15:30:00Z');
 
   it('leaves alone an entity where no project has the option', async () => {
     const { monthly, written } = setup({ projects: [], contacts: CONTACTS, orders: [o(1, 1, '2026-10-05')] });

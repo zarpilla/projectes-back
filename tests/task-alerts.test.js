@@ -88,7 +88,13 @@ describe('GET /api/tasks/alerts', () => {
         { id: 1, users_permissions_users: [{ id: me }], task_state: { id: 1 }, due_date: '2026-10-10', created: { id: 8 }, createdAt: '2026-10-17T08:00:00.000Z' },
       ],
       'api::task-state.task-state': states,
-      'api::task-comment.task-comment': [{ createdAt: '2026-10-17T09:00:00.000Z', author: { id: 8 } }],
+      // issues/462: what is new = her task notifications (a red dot per card), two tasks
+      'api::notification.notification': [
+        { kind: 'task', item: 1 },
+        { kind: 'task', item: 4 },
+        { kind: 'task', item: 4 },
+        { kind: 'incidence', item: 9 },
+      ],
     };
     global.strapi = {
       db: {
@@ -125,8 +131,10 @@ describe('GET /api/tasks/alerts', () => {
     // no project, no description, no whole users
     expect(Object.keys(tasks.populate).sort()).toEqual(['checklist', 'created', 'task_state', 'users_permissions_users']);
     expect(tasks.populate.users_permissions_users).toEqual({ select: ['id'] });
-    const [, comments] = calls.find(([uid]) => uid === 'api::task-comment.task-comment');
-    expect(comments.where).toEqual({ mentions: { id: me }, createdAt: { $gt: seenAt } });
+    // her own notifications (issues/462), no longer the mentions since `seen`
+    const [, notes] = calls.find(([uid]) => uid === 'api::notification.notification');
+    expect(notes.where).toEqual({ recipient: me });
+    expect(calls.some(([uid]) => uid === 'api::task-comment.task-comment')).toBe(false);
   });
 
   it('takes the server day when the browser sends none, and refuses without a user', async () => {

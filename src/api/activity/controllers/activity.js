@@ -14,6 +14,7 @@ const _ = require('lodash');
 const moment = require('moment');
 const ical = require('node-ical');
 const { fetchOutboundText } = require('../../../services/outbound-url');
+const calendarCache = require('../../../services/calendar-cache');
 const { RRule } = require('rrule');
 const { google } = require('googleapis');
 const fs = require('fs');
@@ -144,8 +145,21 @@ module.exports = createCoreController('api::activity.activity', ({ strapi }) => 
       return ctx.badRequest('El període a importar no pot passar de dos anys');
     }
 
+    // the hours views ask for a month each time they move (issues/500): the
+    // calendar is read again after a few minutes, or at once with ?fresh=1 or
+    // when the person's (or the entity's) calendar is another one
+    const cacheKey = [id, user && user.ical, me && me.ical, me && me.google_credentials && me.google_credentials.url,
+      fromDate.format('YYYY-MM-DD'), toDate.format('YYYY-MM-DD')].join('|');
+    if (ctx.query.fresh !== '1') {
+      const cached = calendarCache.get(cacheKey);
+      if (cached) return cached;
+    }
+
     const googleCredentials = me && me.google_credentials ? me.google_credentials : null;
     const allEvents = [];
+    // a calendar that couldn't be read: the answer isn't kept, or the views
+    // would show "no events" for minutes after Google or the feed is back
+    let calendarFailed = false;
 
     const fetchGoogleCalendarEvents = async (calendarId, userEmail) => {
       try {
@@ -196,6 +210,8 @@ module.exports = createCoreController('api::activity.activity', ({ strapi }) => 
             description: event.description || '',
             start: event.start.dateTime ? new Date(event.start.dateTime) : new Date(event.start.date),
             end: event.end.dateTime ? new Date(event.end.dateTime) : new Date(event.end.date),
+            // a whole-day event has no time: it gives no slot in the workday register (issues/492)
+            allDay: !event.start.dateTime,
             location: event.location || '',
             organizer: event.organizer
               ? { params: { CN: event.organizer.email }, val: 'mailto:' + event.organizer.email }
@@ -226,6 +242,7 @@ module.exports = createCoreController('api::activity.activity', ({ strapi }) => 
         }
         return formatted;
       } catch (error) {
+        calendarFailed = true;
         console.error('Error fetching Google Calendar events:', error);
         return [];
       }
@@ -253,6 +270,7 @@ module.exports = createCoreController('api::activity.activity', ({ strapi }) => 
           });
         });
       } catch (error) {
+        // a rule that can't be read stays so: not a failure to try again
         console.error('Error parsing RRULE:', error);
         if (moment(event.start).isBetween(from, to, 'day', '[]')) out.push(event);
       }
@@ -266,6 +284,7 @@ module.exports = createCoreController('api::activity.activity', ({ strapi }) => 
         try {
           allEvents.push(...(await fetchGoogleCalendarEvents(user.email, user.email)));
         } catch (error) {
+          calendarFailed = true;
           console.error('Error fetching user Google Calendar:', error);
         }
       } else if (user.ical && user.ical.startsWith('http')) {
@@ -292,6 +311,7 @@ module.exports = createCoreController('api::activity.activity', ({ strapi }) => 
             }
           }
         } catch (error) {
+          calendarFailed = true;
           console.error('Error fetching user calendar:', error);
         }
       }
@@ -319,17 +339,19 @@ module.exports = createCoreController('api::activity.activity', ({ strapi }) => 
           }
         }
       } catch (error) {
+        calendarFailed = true;
         console.error('Error fetching shared calendar:', error);
       }
     }
 
     allEvents.sort((a, b) => moment(a.start).diff(moment(b.start)));
 
-    return {
+    const result = {
       ical: allEvents,
       dateRange: { from: fromDate.format('YYYY-MM-DD'), to: toDate.format('YYYY-MM-DD') },
       totalEvents: allEvents.length,
     };
+    return calendarFailed ? result : calendarCache.set(cacheKey, result);
   },
 
   /**

@@ -26,6 +26,7 @@ const { getMe } = require('../../../../services/me-settings');
 const { relationId } = require('../../../../services/relation-input');
 const { computeLineTotals } = require('../../../../services/document-lifecycle');
 const { applyPartialPayments } = require('../../../../services/partial-payments');
+const { notifyInvoiceIssued } = require('../../utils/notify-member');
 // A plain Error from a lifecycle surfaces as a bare 500 'Internal Server Error',
 // so the rule that rejected the write never reaches the user. ApplicationError
 // answers 400 with the message, which the views already display.
@@ -221,6 +222,8 @@ module.exports = {
     // Regenerate PDF: first render OR the draft->real conversion, whose PDF
     // still says ESBORRANY.
     const issued = Boolean(event.state && event.state.issued);
+    // the member's red counter on «Factures» (issues/462): the real invoice, never the draft
+    if (issued && invoice) await notifyInvoiceIssued(invoice);
     const shouldRegeneratePdf = (invoice && !invoice.pdf) || (invoice && invoice.state === 'real' && issued);
     if (invoice && shouldRegeneratePdf) {
       try {

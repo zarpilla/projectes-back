@@ -56,12 +56,14 @@ const api = (name) => `api::${name}.${name}`;
 // The app reads the user, the entity's name and logo, and the tickets login
 // (changelog, reachable from the profile) whatever the permissions, and keeps
 // their own Inici (GET/PUT /users/me/home).
-allow('plugin::users-permissions.user', ['me', 'home', 'updateHome'], ANY);
+allow('plugin::users-permissions.user', ['me', 'home', 'updateHome', 'tours', 'updateTours'], ANY);
 // the default warehouse (issues/361): her own, or anyone's for the office (checked in the controller)
 allow('plugin::users-permissions.user', ['defaultPickup', 'updateDefaultPickup'], LOGISTICS);
 allow('plugin::users-permissions.user', ['defaultPickups'], ORDERS_ADMIN);
 allow(api('me'), ['find', 'ticketsLogin', 'docsLogin'], ANY);
 allow(api('logo'), READ, ANY);
+// her own notifications: the menu's red counters (issues/462)
+allow(api('notification'), ['counts', 'mine', 'markRead'], ANY);
 
 // Catalogs read by the logistics and hours screens, and by the landing page
 // every user goes through after login (Home.vue).

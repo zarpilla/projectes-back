@@ -1825,8 +1825,15 @@ const GENERAL_SCOPES = {
 // goes through the sanitizer, where her own row keeps her calendar and identity.
 const OWN_DATA_ACTIONS = new Set([
   'api::me.me.find',
+  // her own notifications (issues/462)
+  'api::notification.notification.counts',
+  'api::notification.notification.mine',
+  'api::notification.notification.markRead',
   'plugin::users-permissions.user.home',
   'plugin::users-permissions.user.updateHome',
+  // the guided tours seen: her own (issues/508)
+  'plugin::users-permissions.user.tours',
+  'plugin::users-permissions.user.updateTours',
   // the default warehouse: its controller checks who asks (issues/361)
   'plugin::users-permissions.user.defaultPickup',
   'plugin::users-permissions.user.updateDefaultPickup',
