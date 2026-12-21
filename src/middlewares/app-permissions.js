@@ -1827,6 +1827,9 @@ const OWN_DATA_ACTIONS = new Set([
   'api::me.me.find',
   'plugin::users-permissions.user.home',
   'plugin::users-permissions.user.updateHome',
+  // the guided tours seen: her own (issues/508)
+  'plugin::users-permissions.user.tours',
+  'plugin::users-permissions.user.updateTours',
   // the default warehouse: its controller checks who asks (issues/361)
   'plugin::users-permissions.user.defaultPickup',
   'plugin::users-permissions.user.updateDefaultPickup',

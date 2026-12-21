@@ -341,9 +341,10 @@ async function importSeedPermissions() {
     // users-permissions plugin actions for authenticated users
     // (merged into the SAME call because updateRole REPLACES the role's set)
     // home/updateHome: the person's own Inici (services/user-home.js)
+    // tours/updateTours: the guided tours they have seen (services/user-tours.js)
     // defaultPickup(s)/updateDefaultPickup: the member's default warehouse (issues/361)
     user: [
-      'find', 'findOne', 'create', 'update', 'count', 'me', 'home', 'updateHome',
+      'find', 'findOne', 'create', 'update', 'count', 'me', 'home', 'updateHome', 'tours', 'updateTours',
       'defaultPickup', 'updateDefaultPickup', 'defaultPickups',
     ],
     // POST /api/auth/logout revokes the refresh session (needs a Bearer token).
