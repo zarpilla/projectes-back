@@ -12,6 +12,7 @@ const {
   planCarve,
   planEventSlots,
   minutesToTime,
+  dayAfter,
 } = require('../src/services/event-slots');
 
 const TZ = 'Europe/Andorra';
@@ -98,6 +99,38 @@ describe('planEventSlots', () => {
     ]);
   });
 
+  it('an iCal recurring event: each occurrence on its own day, by uid@day or by the bare uid', () => {
+    // a weekly meeting with an iCal uid that has an @ of its own, 9:15 in Andorra
+    const weekly = (day) => ({
+      uid: 'setmanal@exemple.coop',
+      start: `${day}T08:15:00.000Z`,
+      end: `${day}T09:15:00.000Z`,
+      isRecurring: true,
+      recurringDate: day,
+    });
+    const r = plan(
+      [
+        { id: 30, user: 5, date: '2026-12-01', hours: 1, uid_ical: 'setmanal@exemple.coop@2026-12-01' },
+        { id: 31, user: 5, date: '2026-12-08', hours: 1, uid_ical: 'setmanal@exemple.coop@2026-12-08' },
+        // saved by «Importa .ics», with the bare uid
+        { id: 32, user: 5, date: '2026-12-15', hours: 1, uid_ical: 'setmanal@exemple.coop' },
+      ],
+      { 5: [weekly('2026-12-01'), weekly('2026-12-08'), weekly('2026-12-15')] }
+    );
+    expect(r.skipped).toEqual([]);
+    expect(r.ops.map((o) => [o.activityId, o.date, o.start])).toEqual([
+      [30, '2026-12-01', 555],
+      [31, '2026-12-08', 555],
+      [32, '2026-12-15', 555],
+    ]);
+  });
+
+  it('a Google occurrence keeps its own id, without the day', () => {
+    const google = { ...meeting, uid: 'g_20261202', isGoogleCalendar: true, recurringDate: '2026-12-02' };
+    const r = plan([{ id: 40, user: 5, date: '2026-12-02', hours: 1, uid_ical: 'g_20261202' }], { 5: [google] });
+    expect(r.slots).toBe(1);
+  });
+
   it('leaves «Sense hora» what it cannot place, saying why', () => {
     const r = plan(
       [
@@ -116,6 +149,12 @@ describe('planEventSlots', () => {
       { activityId: 21, reason: 'whole-day event' },
       { activityId: 22, reason: 'event on 2026-12-02, hours on 2026-12-04' },
     ]);
+  });
+
+  it('dayAfter: the script reads the calendar up to the day after --to, so its events count', () => {
+    expect(dayAfter('2026-12-21')).toBe('2026-12-22');
+    expect(dayAfter('2026-12-31')).toBe('2027-01-01');
+    expect(dayAfter('2028-02-28')).toBe('2028-02-29');
   });
 
   it('minutesToTime writes the stored time format', () => {

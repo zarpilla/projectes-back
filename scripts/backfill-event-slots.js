@@ -28,6 +28,7 @@ const {
   EVENT_SLOTS_FROM,
   planEventSlots,
   minutesToTime,
+  dayAfter,
 } = require('../src/services/event-slots');
 
 const ROOT = path.join(__dirname, '..');
@@ -89,7 +90,9 @@ async function calendarEvents(app, user, { from, to }) {
   const controller = app.controller('api::activity.activity');
   const ctx = {
     params: { id: user },
-    query: { from, to },
+    // the calendar is read up to the start of `to` (as the hours views ask
+    // for the day after): the day after, so the events of `to` count too
+    query: { from, to: dayAfter(to) },
     badRequest: (message) => {
       throw new Error(message);
     },

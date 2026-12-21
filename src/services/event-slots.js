@@ -60,6 +60,23 @@ function eventSlotTimes(event, hours, timeZone) {
   return { date: start.date, start: start.minutes, end: Math.min(DAY_END, start.minutes + minutes) };
 }
 
+/**
+ * What links hours to an event, as the front's eventKey: the occurrences of an
+ * iCal recurring event share their uid and are told apart by their day
+ * (`uid@YYYY-MM-DD`); Google gives each occurrence an id of its own.
+ */
+const eventKey = (e) => (e.recurringDate && !e.isGoogleCalendar ? `${e.uid}@${e.recurringDate}` : e.uid);
+
+/** The uid of a key, without the day of an occurrence. */
+const baseUid = (key) => String(key).replace(/@\d{4}-\d{2}-\d{2}$/, '');
+
+/** 'YYYY-MM-DD' → the next day. */
+const dayAfter = (day) => {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+};
+
 /** Same as the front's planCarve: free [{ id, start, end }] giving way to start–end. */
 function planCarve(free, start, end) {
   const plan = { updates: [], creates: [], deletes: [] };
@@ -119,11 +136,22 @@ function planEventSlots({ activities, eventsByUser, logs, timeZone }) {
     if (!free.has(key)) free.set(key, []);
     free.get(key).push({ id: l.id, start, end });
   }
-  const byUid = new Map();
+  // each event by its key, and an occurrence also by `uid|day`: hours saved
+  // with the bare uid (before the day was in the key) find the one of their day
+  const byKey = new Map();
   for (const [user, events] of eventsByUser) {
     const m = new Map();
-    for (const e of events || []) if (e && e.uid && !m.has(e.uid)) m.set(e.uid, e);
-    byUid.set(String(user), m);
+    for (const e of events || []) {
+      if (!e || !e.uid) continue;
+      const key = eventKey(e);
+      if (!m.has(key)) m.set(key, e);
+      if (e.recurringDate) {
+        const day = localParts(e.start, timeZone);
+        const byDay = day && `${e.uid}|${day.date}`;
+        if (byDay && !m.has(byDay)) m.set(byDay, e);
+      }
+    }
+    byKey.set(String(user), m);
   }
 
   const ordered = [...activities].sort((a, b) =>
@@ -134,8 +162,8 @@ function planEventSlots({ activities, eventsByUser, logs, timeZone }) {
       skipped.push({ activityId: a.id, reason: 'already has a slot' });
       continue;
     }
-    const events = byUid.get(String(a.user));
-    const event = events && events.get(a.uid_ical);
+    const events = byKey.get(String(a.user));
+    const event = events && (events.get(a.uid_ical) || events.get(`${baseUid(a.uid_ical)}|${a.date}`));
     if (!event) {
       skipped.push({ activityId: a.id, reason: 'event not found' });
       continue;
@@ -186,6 +214,8 @@ module.exports = {
   eventSlotTimes,
   planCarve,
   planEventSlots,
+  eventKey,
+  dayAfter,
   minutesToTime,
   timeToMinutes,
 };

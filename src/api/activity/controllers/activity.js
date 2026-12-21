@@ -157,6 +157,9 @@ module.exports = createCoreController('api::activity.activity', ({ strapi }) => 
 
     const googleCredentials = me && me.google_credentials ? me.google_credentials : null;
     const allEvents = [];
+    // a calendar that couldn't be read: the answer isn't kept, or the views
+    // would show "no events" for minutes after Google or the feed is back
+    let calendarFailed = false;
 
     const fetchGoogleCalendarEvents = async (calendarId, userEmail) => {
       try {
@@ -239,6 +242,7 @@ module.exports = createCoreController('api::activity.activity', ({ strapi }) => 
         }
         return formatted;
       } catch (error) {
+        calendarFailed = true;
         console.error('Error fetching Google Calendar events:', error);
         return [];
       }
@@ -266,6 +270,7 @@ module.exports = createCoreController('api::activity.activity', ({ strapi }) => 
           });
         });
       } catch (error) {
+        // a rule that can't be read stays so: not a failure to try again
         console.error('Error parsing RRULE:', error);
         if (moment(event.start).isBetween(from, to, 'day', '[]')) out.push(event);
       }
@@ -279,6 +284,7 @@ module.exports = createCoreController('api::activity.activity', ({ strapi }) => 
         try {
           allEvents.push(...(await fetchGoogleCalendarEvents(user.email, user.email)));
         } catch (error) {
+          calendarFailed = true;
           console.error('Error fetching user Google Calendar:', error);
         }
       } else if (user.ical && user.ical.startsWith('http')) {
@@ -305,6 +311,7 @@ module.exports = createCoreController('api::activity.activity', ({ strapi }) => 
             }
           }
         } catch (error) {
+          calendarFailed = true;
           console.error('Error fetching user calendar:', error);
         }
       }
@@ -332,17 +339,19 @@ module.exports = createCoreController('api::activity.activity', ({ strapi }) => 
           }
         }
       } catch (error) {
+        calendarFailed = true;
         console.error('Error fetching shared calendar:', error);
       }
     }
 
     allEvents.sort((a, b) => moment(a.start).diff(moment(b.start)));
 
-    return calendarCache.set(cacheKey, {
+    const result = {
       ical: allEvents,
       dateRange: { from: fromDate.format('YYYY-MM-DD'), to: toDate.format('YYYY-MM-DD') },
       totalEvents: allEvents.length,
-    });
+    };
+    return calendarFailed ? result : calendarCache.set(cacheKey, result);
   },
 
   /**

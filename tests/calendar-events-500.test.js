@@ -26,6 +26,24 @@ describe('calendar-cache', () => {
     expect(cache.get('k0', 1000)).toBeNull();
     expect(cache.get(`k${cache.MAX_ENTRIES}`, 1000)).toBe(cache.MAX_ENTRIES);
   });
+
+  it('keeps at most MAX_EVENTS events in all, the oldest going first', () => {
+    const many = (n) => ({ ical: new Array(n).fill(0) });
+    const half = Math.floor(cache.MAX_EVENTS / 2) + 1;
+    cache.set('a', many(half), 1000);
+    cache.set('b', many(half), 1000);
+    expect(cache.size().entries).toBe(1);
+    expect(cache.get('a', 1000)).toBeNull();
+    expect(cache.get('b', 1000).ical).toHaveLength(half);
+    // one answer larger than all of it is given back, not kept
+    const huge = many(cache.MAX_EVENTS + 1);
+    expect(cache.set('c', huge, 1000)).toBe(huge);
+    expect(cache.get('c', 1000)).toBeNull();
+    expect(cache.size().events).toBe(half);
+    // replacing an entry counts it once
+    cache.set('b', many(3), 1000);
+    expect(cache.size()).toEqual({ entries: 1, events: 3 });
+  });
 });
 
 describe('import-calendar keeps the events a few minutes', () => {
@@ -89,6 +107,21 @@ describe('import-calendar keeps the events a few minutes', () => {
     expect(list).toHaveBeenCalledTimes(2);
     await ask(controller, { ...month, fresh: '1' });
     expect(list).toHaveBeenCalledTimes(3);
+  });
+
+  it('a calendar that could not be read is not kept: the next look reads it again', async () => {
+    const controller = require('../src/api/activity/controllers/activity')({ strapi: global.strapi });
+    const month = { from: '2026-12-01', to: '2026-12-31' };
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    list.mockRejectedValueOnce(new Error('Google: 503'));
+    const failed = await ask(controller, month);
+    expect(failed.ical).toEqual([]);
+    const again = await ask(controller, month);
+    expect(again.ical.map((e) => e.uid)).toEqual(['meeting']);
+    expect(list).toHaveBeenCalledTimes(2);
+    // and once read, it is kept
+    await ask(controller, month);
+    expect(list).toHaveBeenCalledTimes(2);
   });
 
   it('reads it again when the person has another calendar', async () => {

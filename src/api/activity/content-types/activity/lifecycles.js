@@ -51,20 +51,49 @@ module.exports = {
  * A workday-log slot linked to an activity is the same work seen as a time
  * range (issues/492: one slot = one activity). When the activity moves to
  * another day (dragged in the month calendar), its slot moves with it, so the
- * workday register and the dedicated hours keep agreeing.
+ * workday register and the dedicated hours keep agreeing; given to another
+ * person, the slot goes to that person's register too.
  */
 async function moveLinkedWorkdayLogs(result, data) {
-  if (!result || !result.id || !data || !data.date) return;
-  const logs = await strapi.db.query('api::workday-log.workday-log').findMany({
+  if (!result || !result.id || !data) return;
+  const day = dayOf(data.date);
+  const person = personOf(data.users_permissions_user);
+  if (!day && !person) return;
+  const query = strapi.db.query('api::workday-log.workday-log');
+  const logs = await query.findMany({
     where: { activity: { id: result.id } },
     select: ['id', 'date'],
+    populate: { users_permissions_user: { select: ['id'] } },
   });
-  const ids = logs.filter((l) => l.date !== data.date).map((l) => l.id);
-  if (!ids.length) return;
-  await strapi.db.query('api::workday-log.workday-log').updateMany({
-    where: { id: { $in: ids } },
-    data: { date: data.date },
-  });
+  const ids = day ? logs.filter((l) => l.date !== day).map((l) => l.id) : [];
+  if (ids.length) {
+    await query.updateMany({ where: { id: { $in: ids } }, data: { date: day } });
+  }
+  if (!person) return;
+  for (const log of logs) {
+    const owner = log.users_permissions_user && log.users_permissions_user.id;
+    if (owner && owner !== person) {
+      await query.update({ where: { id: log.id }, data: { users_permissions_user: person } });
+    }
+  }
+}
+
+/** 'YYYY-MM-DD' of a date sent as a day, a datetime or a Date; null without one. */
+function dayOf(value) {
+  if (!value) return null;
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString().slice(0, 10);
+  const day = String(value).slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null;
+}
+
+/** The person's id from an id, { id } or { connect / set: [...] }; null otherwise. */
+function personOf(value) {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value === 'number' || typeof value === 'string') return Number(value) || null;
+  if (value.id) return Number(value.id) || null;
+  const list = value.set || value.connect;
+  const first = Array.isArray(list) ? list[0] : null;
+  return first ? personOf(first) : null;
 }
 
 async function activityProjectId(id) {
