@@ -53,14 +53,14 @@ describe('GET /me token flags', () => {
     const controller = load({ id: 1, name: 'Coop', face_certificate: { url: '/uploads/face.p12' }, google_credentials: { url: '/uploads/g.json' } });
     const response = await controller.find({ query: {}, state: { user: { id: 5 } } });
     // the key material's media never leaves the API, admins included
-    expect(response.data).toEqual({ id: 1, name: 'Coop', dir3_api_token_set: true, invoice_parser_api_token_set: false });
+    expect(response.data).toEqual({ id: 1, name: 'Coop', google_calendar: false, dir3_api_token_set: true, invoice_parser_api_token_set: false });
   });
 
   it('adds nothing for other users', async () => {
     admin = false;
     const controller = load({ id: 1, name: 'Coop' });
     const response = await controller.find({ query: {}, state: { user: { id: 5 } } });
-    expect(response.data).toEqual({ id: 1, name: 'Coop' });
+    expect(response.data).toEqual({ id: 1, name: 'Coop', google_calendar: false });
   });
 });
 

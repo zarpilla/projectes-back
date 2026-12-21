@@ -55,7 +55,8 @@ describe('«Festius de totes» admin table (issues/310)', () => {
       target: 'api::festive-type.festive-type',
       optionsWhere: { personal: false },
     });
-    expect(attrs.festive_type.help).toMatch(/Hores dedicades/);
+    // issues/499: a person's own holidays and absences go with the «Absència» button of Hores
+    expect(attrs.festive_type.help).toMatch(/botó «Absència»/);
   });
 
   it('is not offered to the logistics office', async () => {

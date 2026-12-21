@@ -85,6 +85,9 @@ describe('users/me/home', () => {
     expect(routes.map((r) => `${r.method} ${r.path}`)).toEqual([
       'GET /users/me/home',
       'PUT /users/me/home',
+      // the guided tours seen (issues/508)
+      'GET /users/me/tours',
+      'PUT /users/me/tours',
       // the default warehouse (issues/361), also before /users/:id
       'GET /users/default-pickups',
       'GET /users/:id/default-pickup',
