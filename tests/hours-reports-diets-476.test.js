@@ -248,6 +248,11 @@ describe('issues/476: her own diets in Despeses', () => {
           paid_date: '2026-03-10',
           comments_internal: 'x',
           updatable_admin: true,
+          // who paid it and its reimbursement are the office's (issues/510)
+          paid_by_user: 5,
+          reimbursed_date: '2026-03-31',
+          reimbursed_bank_account: 1,
+          reimbursed_in_payroll: true,
           projects: [9],
           lines: [
             { concept: 'Viatge - sense IRPF', base: 0.19, quantity: 100, irpf: 40 },
@@ -260,7 +265,18 @@ describe('issues/476: her own diets in Despeses', () => {
     expect(data.document_type).toBe(DIET);
     expect(data.contact).toBe(MY_CONTACT);
     expect(data.projects).toEqual([9]);
-    for (const field of ['paid', 'paid_date', 'comments_internal', 'updatable_admin']) expect(data).not.toHaveProperty(field);
+    for (const field of [
+      'paid',
+      'paid_date',
+      'comments_internal',
+      'updatable_admin',
+      'paid_by_user',
+      'reimbursed_date',
+      'reimbursed_bank_account',
+      'reimbursed_in_payroll',
+    ]) {
+      expect(data).not.toHaveProperty(field);
+    }
     expect(data.lines.map((l) => l.irpf)).toEqual([0, 15]);
   });
 

@@ -247,7 +247,7 @@ async function importSeedPermissions() {
     'task-topic': ['find', 'findOne', 'create', 'update', 'delete'],
     // Taules auxiliars › Hores de jornada laboral (issues/475): writes admin-only (isAdmin policy)
     'work-schedule': ['find', 'findOne', 'create', 'update', 'delete'],
-    treasury: ['create', 'find', 'forecast', 'invoicingForecast', 'irpf', 'irpfSettle', 'vat', 'vatModels', 'vatModelsClassify', 'vatModelsFile', 'vatModelsUnfile', 'vatModelsReceipt', 'vatModelsFinalProrrata', 'vatModelsAeatFile', 'updateMovementDates', 'findOne', 'update', 'delete'],
+    treasury: ['create', 'find', 'forecast', 'invoicingForecast', 'irpf', 'irpfSettle', 'vat', 'vatModels', 'vatModelsClassify', 'vatModelsFile', 'vatModelsUnfile', 'vatModelsReceipt', 'vatModelsFinalProrrata', 'vatModelsAeatFile', 'updateMovementDates', 'reimbursements', 'reimbursementsMark', 'reimbursementsUnmark', 'findOne', 'update', 'delete'],
     'treasury-validation': ['toggle', 'settle', 'find', 'findByKey', 'delete'],
     'kanban-view': ['create', 'find', 'findOne', 'update', 'delete'],
     justifications: ['create', 'find', 'findOne', 'update', 'delete'],

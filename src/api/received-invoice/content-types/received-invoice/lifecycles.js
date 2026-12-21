@@ -16,4 +16,5 @@ module.exports = createDocumentLifecycles({
   skipTotalsOnInternal: true,
   withPartialPayments: true,
   withDeleteGuard: true,
+  withPaidByUser: true,
 });

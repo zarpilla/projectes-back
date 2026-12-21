@@ -138,6 +138,23 @@
     },
     "document_concept": {
       "type": "string"
+    },
+    "paid_by_user": {
+      "type": "relation",
+      "relation": "oneToOne",
+      "target": "plugin::users-permissions.user"
+    },
+    "reimbursed_date": {
+      "type": "date"
+    },
+    "reimbursed_bank_account": {
+      "type": "relation",
+      "relation": "oneToOne",
+      "target": "api::bank-account.bank-account"
+    },
+    "reimbursed_in_payroll": {
+      "type": "boolean",
+      "default": false
     }
   }
 }

@@ -68,6 +68,15 @@ const { loadPhaseDocumentLinks, phaseDocumentLinkTables, withPhaseDocuments } = 
 const { pendingInvoicingRows, invoicedByMonth, PROJECT_POPULATE } = require('../services/invoicing-forecast');
 const { updateMovementDates, MovementDateError } = require('../services/movement-dates');
 const { splitPayments } = require('../../../services/partial-payments');
+const {
+  listReimbursements,
+  markReimbursed,
+  unmarkReimbursed,
+  ReimbursementError,
+  reimbursementMovement,
+  dietPayrollMovement,
+  groupReimbursementRows,
+} = require('../services/reimbursements');
 
 // The deductible part of a document's supported VAT: its year's «% IVA
 // deduïble»; a year without one is 100 % (it was 0 %, issues/338), as in the
@@ -228,7 +237,14 @@ module.exports = createCoreController('api::treasury.treasury', ({ strapi }) => 
     // the contact of a capital contribution's annotation (issues/436)
     const TREASURY_POPULATE = { bank_account: true, project: PROJECT_REF, contact: { select: ['id', 'name'] } };
     const DOCUMENT_POPULATE = { bank_account: true, project: PROJECT_REF, projects: PROJECT_REF, contact: true };
+    // who paid it and her reimbursement (issues/510): only the name of the person
+    const RECEIVED_POPULATE = {
+      ...DOCUMENT_POPULATE,
+      paid_by_user: { select: ['id', 'username'] },
+      reimbursed_bank_account: true,
+    };
     const TYPED_DOCUMENT_POPULATE = { ...DOCUMENT_POPULATE, document_type: true };
+    const RECEIVED_EXPENSE_POPULATE = { ...RECEIVED_POPULATE, document_type: true };
     // the person's name only: kept in memory, never the whole user (password hash)
     const PAYROLL_POPULATE = { bank_account: true, year: true, month: true, users_permissions_user: { select: ['id', 'username'] } };
 
@@ -291,14 +307,14 @@ module.exports = createCoreController('api::treasury.treasury', ({ strapi }) => 
       forecastData('emitted', ['api::emitted-invoice.emitted-invoice', DOCUMENT_POPULATE], () =>
         strapi.db.query('api::emitted-invoice.emitted-invoice').findMany({ populate: DOCUMENT_POPULATE }),
       ),
-      forecastData('received', ['api::received-invoice.received-invoice', DOCUMENT_POPULATE], () =>
-        strapi.db.query('api::received-invoice.received-invoice').findMany({ populate: DOCUMENT_POPULATE }),
+      forecastData('received', ['api::received-invoice.received-invoice', RECEIVED_POPULATE], () =>
+        strapi.db.query('api::received-invoice.received-invoice').findMany({ populate: RECEIVED_POPULATE }),
       ),
       forecastData('receivedIncomes', ['api::received-income.received-income', TYPED_DOCUMENT_POPULATE], () =>
         strapi.db.query('api::received-income.received-income').findMany({ populate: TYPED_DOCUMENT_POPULATE }),
       ),
-      forecastData('receivedExpenses', ['api::received-expense.received-expense', TYPED_DOCUMENT_POPULATE], () =>
-        strapi.db.query('api::received-expense.received-expense').findMany({ populate: TYPED_DOCUMENT_POPULATE }),
+      forecastData('receivedExpenses', ['api::received-expense.received-expense', RECEIVED_EXPENSE_POPULATE], () =>
+        strapi.db.query('api::received-expense.received-expense').findMany({ populate: RECEIVED_EXPENSE_POPULATE }),
       ),
       forecastData('payrolls', ['api::payroll.payroll', PAYROLL_POPULATE], () =>
         strapi.db.query('api::payroll.payroll').findMany({ populate: PAYROLL_POPULATE }),
@@ -865,6 +881,18 @@ module.exports = createCoreController('api::treasury.treasury', ({ strapi }) => 
         }
       }
     }
+    // paid by people (issues/510): one line per person, date and account
+    // below; reimbursed «dins de la nòmina», with the bestretes
+    const reimbursementRows = [];
+    const payrollRows = [];
+    const payrollBankName = payrollNetBankAccountName(null, me);
+    const reimbursementOptions = {
+      validationKey: getValidationKey,
+      validationMap,
+      defaultBankName: getBankAccountName(null, me.bank_account_default),
+      payrollBankName,
+    };
+
     // received
     for (let e of received) {
       if (!projectInFilter(e)) continue;
@@ -911,7 +939,10 @@ module.exports = createCoreController('api::treasury.treasury', ({ strapi }) => 
         validation_key: validationKey,
         is_validated: validationMap[validationKey] || false,
       };
-      pushDocumentMovements(treasury, expense, e, {
+      // paid by a person (issues/510): out of the bank when she is reimbursed
+      const reimbursement = reimbursementMovement(expense, e, { kind: 'received-invoices', ...reimbursementOptions });
+      if (reimbursement) (reimbursement.payroll ? payrollRows : reimbursementRows).push(reimbursement.row);
+      else pushDocumentMovements(treasury, expense, e, {
         kind: 'received-invoices',
         sign: -1,
         labels: { partial: 'Factura pagada (parcial)', pending: 'Factura rebuda (pendent)' },
@@ -1015,7 +1046,12 @@ module.exports = createCoreController('api::treasury.treasury', ({ strapi }) => 
         validation_key: validationKey,
         is_validated: validationMap[validationKey] || false,
       };
-      pushDocumentMovements(treasury, expense, e, {
+      // paid by a person, or a diet reimbursed with the payroll (issues/510)
+      const reimbursement = reimbursementMovement(expense, e, { kind: 'received-expenses', ...reimbursementOptions });
+      const dietInPayroll = reimbursement ? null : dietPayrollMovement(expense, e, payrollBankName);
+      if (reimbursement) (reimbursement.payroll ? payrollRows : reimbursementRows).push(reimbursement.row);
+      else if (dietInPayroll) payrollRows.push(dietInPayroll);
+      else pushDocumentMovements(treasury, expense, e, {
         kind: 'received-expenses',
         sign: -1,
         labels: {
@@ -1086,8 +1122,8 @@ module.exports = createCoreController('api::treasury.treasury', ({ strapi }) => 
     // `periodification` ("no"/"prevista"/"real") parameter. The treasury rows
     // therefore reflect real/expected cash movements only.
 
-    // grouped per month, bank account and date below (issues/347)
-    const payrollRows = [];
+    // grouped per month, bank account and date below (issues/347); declared
+    // above, with the reimbursements in the payroll (issues/510)
     for (let e of payrolls) {
       // a payroll without year or month stays on its own line
       const payroll_month = e.year && e.year.year && e.month && e.month.month
@@ -1237,6 +1273,7 @@ module.exports = createCoreController('api::treasury.treasury', ({ strapi }) => 
       }
     }
     treasury.push(...groupPayrollRows(payrollRows));
+    treasury.push(...groupReimbursementRows(reimbursementRows));
     treasury.push(...groupInvoiceIrpfRows(irpfInvoiceRows));
 
     // Group VAT documents by quarter for executed VAT
@@ -1507,6 +1544,32 @@ module.exports = createCoreController('api::treasury.treasury', ({ strapi }) => 
       ctx.body = await settleIrpf(ctx.request.body || {});
     } catch (e) {
       if (e instanceof IrpfSettleError) return ctx.badRequest(e.message);
+      throw e;
+    }
+  },
+
+  /**
+   * «Reemborsaments» (issues/510): what the cooperative owes to the people
+   * who paid its invoices and expenses, and their diets.
+   */
+  async reimbursements(ctx) {
+    ctx.body = await listReimbursements(ctx.query || {});
+  },
+
+  async reimbursementsMark(ctx) {
+    try {
+      ctx.body = await markReimbursed(ctx.request.body || {});
+    } catch (e) {
+      if (e instanceof ReimbursementError) return ctx.badRequest(e.message);
+      throw e;
+    }
+  },
+
+  async reimbursementsUnmark(ctx) {
+    try {
+      ctx.body = await unmarkReimbursed(ctx.request.body || {});
+    } catch (e) {
+      if (e instanceof ReimbursementError) return ctx.badRequest(e.message);
       throw e;
     }
   },

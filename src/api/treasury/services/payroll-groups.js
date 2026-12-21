@@ -16,6 +16,11 @@ const { round2 } = require('./balances');
  *
  * Each row carries `payroll_month` ("2026-03") and `payroll_part` (net,
  * irpf, ss, other) while it is built; they are dropped from the answer.
+ *
+ * A document reimbursed to a person «dins de la nòmina» (issues/510) comes as
+ * a net row marked `reimbursement`: it joins the first bestretes line of its
+ * month (paid or not, whatever its day and account), and is counted apart in
+ * the concept.
  */
 const CONCEPT_PREFIX = { net: 'Nòmines', irpf: 'IRPF nòmines', ss: 'SS nòmines', other: 'Altres nòmines' };
 
@@ -46,9 +51,11 @@ const irpfLink = (payrollMonth) => {
 
 const unique = (list) => [...new Set(list)];
 
-function groupedConcept(prefix, months, count) {
-  if (months.length === 1) return `${prefix} ${months[0]} (${count} persones)`;
-  return `${prefix} ${months[0]} a ${months[months.length - 1]} (${count} nòmines)`;
+function groupedConcept(prefix, months, count, reimbursements = 0) {
+  const extra = reimbursements ? ` + ${reimbursements} ${reimbursements === 1 ? 'reemborsament' : 'reemborsaments'}` : '';
+  if (!count) return `Reemborsaments ${months[0]}${extra.replace(' + ', ' (')})`;
+  if (months.length === 1) return `${prefix} ${months[0]} (${count} persones${extra})`;
+  return `${prefix} ${months[0]} a ${months[months.length - 1]} (${count} nòmines${extra})`;
 }
 
 function groupedLink(part, months) {
@@ -58,29 +65,46 @@ function groupedLink(part, months) {
 
 function groupPayrollRows(rows) {
   const groups = new Map();
-  for (const row of rows) {
-    const key = groupKey(row);
+  // the first bestretes line of each month, where its reimbursements go
+  const netOfMonth = new Map();
+  const add = (key, row) => {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(row);
+  };
+  for (const row of rows) {
+    if (row.reimbursement) continue;
+    const key = groupKey(row);
+    add(key, row);
+    if (row.payroll_part === 'net' && MONTH.test(row.payroll_month) && !netOfMonth.has(row.payroll_month)) {
+      netOfMonth.set(row.payroll_month, key);
+    }
+  }
+  // reimbursed «dins de la nòmina» (issues/510): with that month's bestretes,
+  // whatever their state, day and account; alone when the month has none
+  for (const row of rows) {
+    if (row.reimbursement) add(netOfMonth.get(row.payroll_month) || groupKey(row), row);
   }
 
   const out = [];
   for (const members of groups.values()) {
     if (members.length === 1) {
-      const { payroll_month, payroll_part, ...row } = members[0];
+      const { payroll_month, payroll_part, reimbursement, ...row } = members[0];
       out.push(row);
       continue;
     }
-    const first = members[0];
+    // the bestretes give the line its type, state, day and account
+    const first = members.find((m) => !m.reimbursement) || members[0];
     const months = unique(members.map((m) => m.payroll_month)).sort();
     const names = unique(members.map((m) => m.contact).filter(Boolean));
     const keys = members.map((m) => m.validation_key).filter(Boolean);
     const prefix = CONCEPT_PREFIX[first.payroll_part] || 'Nòmines';
+    const reimbursements = members.filter((m) => m.reimbursement).length;
+    const signedVat = members.reduce((sum, m) => sum + (m.signed_vat || 0), 0);
     out.push({
       project_name: '',
       project_id: 0,
       type: first.type,
-      concept: groupedConcept(prefix, months, members.length),
+      concept: groupedConcept(prefix, months, members.length - reimbursements, reimbursements),
       total_amount: round2(members.reduce((sum, m) => sum + (m.total_amount || 0), 0)),
       date: first.date,
       date_error: members.some((m) => m.date_error),
@@ -88,7 +112,8 @@ function groupPayrollRows(rows) {
       contact: names.join(', '),
       to: groupedLink(first.payroll_part, months),
       bank_account: first.bank_account,
-      payroll_count: members.length,
+      payroll_count: members.length - reimbursements,
+      ...(reimbursements ? { reimbursement_count: reimbursements, signed_vat: round2(signedVat) } : {}),
       validation_key: keys[0] || null,
       validation_keys: keys,
       is_validated: members.every((m) => m.is_validated),

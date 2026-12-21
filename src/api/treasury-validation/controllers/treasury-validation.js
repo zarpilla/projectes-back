@@ -13,7 +13,8 @@ const { isPaymentSubType } = require('../../../services/partial-payments');
 
 // irpf / ss / other, or one partial payment of a document, `payment-<id>`
 // (issues/412: was an enumeration of the first three)
-const SUB_TYPES = ['irpf', 'ss', 'other'];
+// and the reimbursement of a document paid by a person (issues/510)
+const SUB_TYPES = ['irpf', 'ss', 'other', 'reimbursement'];
 const validSubType = (subType) => !subType || SUB_TYPES.includes(subType) || isPaymentSubType(subType);
 
 module.exports = createCoreController('api::treasury-validation.treasury-validation', ({ strapi }) => ({
