@@ -888,12 +888,12 @@ describe('app permissions (issues/099)', () => {
       expect(ctx.request.body.data).toEqual({ address: 'C/ Nou', trade_name: 'Botiga', notes_delivery: 'x' });
     });
 
-    it('changes only the address of a shared point', async () => {
+    it('changes only the address and the notes of a shared point', async () => {
       const ctx = await expectAllowed(
         'api::contact.contact.update',
-        put(9, { address: 'C/ Nou', name: 'Una altra', nif: 'B1' }),
+        put(9, { address: 'C/ Nou', name: 'Una altra', nif: 'B1', notes: 'n', notes_delivery: 'd' }),
       );
-      expect(ctx.request.body.data).toEqual({ address: 'C/ Nou' });
+      expect(ctx.request.body.data).toEqual({ address: 'C/ Nou', notes: 'n', notes_delivery: 'd' });
     });
 
     it("creates points without the office's fields", async () => {

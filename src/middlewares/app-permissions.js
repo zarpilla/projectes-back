@@ -30,7 +30,8 @@
  *    (`orders_delivery` without the office) changes only the operation fields
  *    of an order (state, deposit, pickup, transfer, delivery).
  * 6. A member changes only the address and contact fields of her delivery
- *    points, and of the shared ones only the address (issues/164).
+ *    points, and of the shared ones only the address and the notes
+ *    (issues/164; notes and «Detalls repartidores» since 2026-12-22).
  *    A driver changes a delivery point like the office but for its pickup
  *    discount and its owner (issues/191). Members and the logistics staff
  *    without full access write only the description, the state and the replies
@@ -161,7 +162,7 @@ const MOVES = {
 };
 
 // What a member changes on her own delivery points (ContactsUserForm), and on
-// the shared ones: the address only (issues/164). Discounts, partner data and the office's flags stay with
+// the shared ones: the address and the notes (issues/164, 2026-12-22). Discounts, partner data and the office's flags stay with
 // the office.
 const SHARED_CONTACT_FIELDS = [
   'address',
@@ -177,6 +178,9 @@ const SHARED_CONTACT_FIELDS = [
   'time_slot_1_end',
   'time_slot_2_ini',
   'time_slot_2_end',
+  // the notes and «Detalls repartidores», on shared points too (La Dotzena, 2026-12-22)
+  'notes',
+  'notes_delivery',
 ];
 const MEMBER_CONTACT_FIELDS = [
   ...SHARED_CONTACT_FIELDS,
@@ -184,9 +188,6 @@ const MEMBER_CONTACT_FIELDS = [
   'trade_name',
   'nif',
   'website',
-  'notes',
-  // «Detalls repartidores»: how to deliver to her point (La Dotzena, 2026-12-22)
-  'notes_delivery',
   'legal_form',
   'sector',
   'owner',
