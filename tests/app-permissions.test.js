@@ -885,7 +885,7 @@ describe('app permissions (issues/099)', () => {
           notes_delivery: 'x',
         }),
       );
-      expect(ctx.request.body.data).toEqual({ address: 'C/ Nou', trade_name: 'Botiga' });
+      expect(ctx.request.body.data).toEqual({ address: 'C/ Nou', trade_name: 'Botiga', notes_delivery: 'x' });
     });
 
     it('changes only the address of a shared point', async () => {

@@ -185,6 +185,8 @@ const MEMBER_CONTACT_FIELDS = [
   'nif',
   'website',
   'notes',
+  // «Detalls repartidores»: how to deliver to her point (La Dotzena, 2026-12-22)
+  'notes_delivery',
   'legal_form',
   'sector',
   'owner',
