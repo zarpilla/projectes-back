@@ -39,4 +39,53 @@ function loadText(order) {
   return `${units} ${units === 1 ? 'caixa' : 'caixes'} - ${kilogramsText(order.kilograms)} kg`;
 }
 
-module.exports = { hourText, timeSlotText, kilogramsText, loadText };
+const filled = (value) => (value === null || value === undefined ? '' : String(value).trim());
+
+/** Whether the point's sector is «Particular» (a private customer, issues/360). */
+function isParticular(contact) {
+  const name = contact && contact.sector && typeof contact.sector === 'object' ? contact.sector.name : '';
+  return (
+    filled(name)
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '') === 'particular'
+  );
+}
+
+/**
+ * The alternative point of a delivery point (issues/352): where the boxes go
+ * when the point is closed, a neighbour. «Maria (veïna) - C/ Major 3, 2n», or
+ * null without an address.
+ */
+function alternativePointText(contact) {
+  if (!contact || !filled(contact.alt_address)) return null;
+  return [filled(contact.alt_name), filled(contact.alt_address)].filter(Boolean).join(' - ');
+}
+
+/**
+ * What the slip's NOTES add from the point (issues/352): the phone of a
+ * private customer, always, and the alternative point with its hours and
+ * phone when there is one.
+ */
+function slipPointNotes(order) {
+  const contact = (order && order.contact) || {};
+  const lines = [];
+  const phone = filled(order && order.contact_phone) || filled(contact.phone);
+  if (isParticular(contact) && phone) lines.push(`Tel.: ${phone}`);
+  const alternative = alternativePointText(contact);
+  if (alternative) {
+    const more = [filled(contact.alt_schedule), filled(contact.alt_phone) && `Tel. ${filled(contact.alt_phone)}`];
+    lines.push(`PUNT ALTERNATIU: ${[alternative, ...more].filter(Boolean).join(' - ')}`);
+  }
+  return lines;
+}
+
+module.exports = {
+  hourText,
+  timeSlotText,
+  kilogramsText,
+  loadText,
+  isParticular,
+  alternativePointText,
+  slipPointNotes,
+};

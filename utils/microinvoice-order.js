@@ -428,12 +428,17 @@ module.exports = class MicroinvoiceOrder {
       }
 
       _values.forEach((value) => {
+        // a line with a flag before it: the alternative point (issues/352)
+        const indent = line.flag ? 16 : 0;
+        if (line.flag) this.generateFlag(this.storage.cursor.x, this.storage.cursor.y + _fontMargin, 11);
+        this.storage.cursor.x += indent;
         this.setText(value, {
           colorCode: 'secondary',
           marginTop: _fontMargin,
-          maxWidth: _maxWidth,
+          maxWidth: _maxWidth - indent,
           fontSize: line.fontSize || _fontSize,
         });
+        this.storage.cursor.x -= indent;
       });
     });
 
@@ -641,6 +646,20 @@ module.exports = class MicroinvoiceOrder {
       .lineTo(tx + width / 2, ty + 46)
       .stroke('#000000');
     doc.circle(tx + width / 2, ty + 58, 4.5).fill('#000000');
+    doc.restore();
+  }
+
+  /** A small black flag on a pole, `size` high, its top left corner at x, y (issues/352). */
+  generateFlag(x, y, size) {
+    const doc = this.document;
+    doc.save();
+    doc.lineWidth(1.2).moveTo(x + 1, y).lineTo(x + 1, y + size).stroke('#000000');
+    doc
+      .moveTo(x + 1.5, y)
+      .lineTo(x + size, y + size * 0.27)
+      .lineTo(x + 1.5, y + size * 0.55)
+      .closePath()
+      .fill('#000000');
     doc.restore();
   }
 

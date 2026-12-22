@@ -181,6 +181,11 @@ const SHARED_CONTACT_FIELDS = [
   // the notes and «Detalls repartidores», on shared points too (La Dotzena, 2026-12-22)
   'notes',
   'notes_delivery',
+  // the alternative point, where the boxes go when the point is closed (issues/352)
+  'alt_name',
+  'alt_address',
+  'alt_schedule',
+  'alt_phone',
 ];
 const MEMBER_CONTACT_FIELDS = [
   ...SHARED_CONTACT_FIELDS,

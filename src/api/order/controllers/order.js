@@ -32,7 +32,7 @@ const { getMe, frontUrlOf } = require('../../../services/me-settings');
 const { numericId } = require('../../../middlewares/v3-compat');
 const { processIncidences } = require('../services/order-incidences');
 const { depositRefusal, transferRefusal } = require('../services/deposit-guard');
-const { timeSlotText, loadText } = require('../services/slip-text');
+const { timeSlotText, loadText, alternativePointText, slipPointNotes } = require('../services/slip-text');
 const { addContactSnapshot } = require('../services/contact-snapshot');
 const changeLog = require('../../../services/change-log');
 const { orderTotals, TOTALS_SELECT } = require('../services/order-totals');
@@ -809,7 +809,8 @@ module.exports = createCoreController('api::order.order', ({ strapi }) => ({
       // route chain below; v5 returns none of them without an explicit populate.
       populate: {
         owner: true,
-        contact: true,
+        // the sector: a private customer's phone goes to the NOTES (issues/352)
+        contact: { populate: { sector: true } },
         route: true,
         pickup: true,
         contact_legal_form: true,
@@ -862,7 +863,10 @@ module.exports = createCoreController('api::order.order', ({ strapi }) => ({
         more += timeSlotText(order.contact_time_slot_2_ini, order.contact_time_slot_2_end);
       }
       if (more.endsWith(' - ')) more = more.substring(0, more.length - 3);
+      for (const line of slipPointNotes(order)) more += '\n' + line;
       order.comments = more + '\n' + (order.comments || '');
+      // under the address, smaller, with a flag (issues/352)
+      const alternative = alternativePointText(order.contact);
 
       const legal = [];
       const parts = [];
@@ -929,6 +933,7 @@ module.exports = createCoreController('api::order.order', ({ strapi }) => ({
                 ],
                 fontSize: 18,
               },
+              ...(alternative ? [{ label: '', value: [alternative], fontSize: 11, flag: true }] : []),
               {
                 label: '',
                 value: [

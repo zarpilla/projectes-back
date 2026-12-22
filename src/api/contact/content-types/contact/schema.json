@@ -147,6 +147,18 @@
     "notes_delivery": {
       "type": "text"
     },
+    "alt_name": {
+      "type": "string"
+    },
+    "alt_address": {
+      "type": "text"
+    },
+    "alt_schedule": {
+      "type": "string"
+    },
+    "alt_phone": {
+      "type": "string"
+    },
     "collection_points": {
       "type": "relation",
       "relation": "oneToMany",
