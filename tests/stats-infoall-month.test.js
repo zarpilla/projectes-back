@@ -59,6 +59,16 @@ describe('GET /api/orders/infoall', () => {
   });
 });
 
+// issues/471: the «Sòcia» filter of the report
+describe('GET /api/orders/infoall?owner.id=', () => {
+  it('filters the orders of one member', async () => {
+    const { ctrl, calls } = load('order', [{ id: 1, status: 'pending', estimated_delivery_date: '2026-10-03', owner: { id: 5, fullname: 'Sòcia' } }]);
+    const result = await ctrl.infoAll({ query: { _limit: '-1', year: '2026', 'owner.id': '5' } });
+    expect(calls[0].where.owner).toEqual({ id: 5 });
+    expect(result[0].owner).toBe('Sòcia');
+  });
+});
+
 describe('GET /api/orders/infoall?_group=route', () => {
   const rows = [
     { id: 1, status: 'pending', estimated_delivery_date: '2026-10-03', route: { id: 4, short_name: 'DT - MARESME' } },

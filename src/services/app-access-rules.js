@@ -133,9 +133,11 @@ allow(api('received-expense'), [...READ, ...WRITE, 'list'], HOURS);
 allow(api('serie'), READ, HOURS);
 allow('plugin::upload.content-api', ['upload'], HOURS);
 // Saved pivot views: only the ones of her screens (middleware, issues/166).
-allow(api('pivot-table-view'), [...READ, ...WRITE], [HOURS, ORDERS_ADMIN]);
+allow(api('pivot-table-view'), [...READ, ...WRITE], [HOURS, ORDERS, ORDERS_ADMIN]);
 const PIVOT_IDENTIFIERS = {
   [HOURS]: ['dedication-pivot', 'dedication-est-pivot'],
+  // her own «Informe de comandes» (issues/471)
+  [ORDERS]: ['orders-pivot'],
   [ORDERS_ADMIN]: ['orders-pivot', 'incidences-pivot'],
 };
 
@@ -157,7 +159,10 @@ allow(
   ],
   LOGISTICS,
 );
-allow(api('order'), ['infoAll', 'invoice', 'forInvoicing'], ORDERS_ADMIN);
+allow(api('order'), ['invoice', 'forInvoicing'], ORDERS_ADMIN);
+// «Informe de comandes» (issues/471): the office over every member, a member
+// over her own orders only (scopeOwnReport in the middleware)
+allow(api('order'), ['infoAll'], [ORDERS, ORDERS_ADMIN]);
 // The order form's «Historial» (issues/119): the logistics staff, not members
 // (it names who made each change).
 allow(api('order'), ['history'], STAFF);

@@ -1819,7 +1819,16 @@ async function scopeAssignedIncomes(ctx, next, { strapi, userId, permissions }) 
 const ownInvoicesUnlessOffice = (scope) => (ctx, next, opts) =>
   opts.permissions.includes('orders_admin') ? next() : scope(ctx, next, opts);
 
+/**
+ * «Informe de comandes» (issues/471): the office reads every member's orders
+ * and filters one with `owner.id`; anyone else (a member, a driver who is a
+ * member too) reads only the orders she owns, whatever `owner.id` she sends.
+ */
+const ownReportUnlessOffice = (ctx, next, opts) =>
+  opts.permissions.includes('orders_admin') ? next() : scopeOwnOrderFigures(ctx, next, opts);
+
 const GENERAL_SCOPES = {
+  [`${ORDER}.infoAll`]: ownReportUnlessOffice,
   'api::emitted-invoice.emitted-invoice.findBasic': ownInvoicesUnlessOffice(scopeInvoiceList),
   'api::received-income.received-income.findBasic': ownInvoicesUnlessOffice(scopeInvoiceList),
   'api::phase-income.phase-income.findAssigned': scopeAssignedIncomes,
@@ -1854,6 +1863,9 @@ const OWN_DATA_ACTIONS = new Set([
   // figures over her own orders, or about herself (scoped above), not order
   // rows: read as orders, their `price` / discounts were dropped (issues/396)
   `${ORDER}.totals`,
+  // the report's rows: flat figures naming the owner, over her own orders when
+  // she isn't the office (ownReportUnlessOffice); read as orders they lost their price
+  `${ORDER}.infoAll`,
   `${ORDER}.tableCount`,
   `${ORDER}.tableStatusCounts`,
   `${ORDER}.checkMultidelivery`,
