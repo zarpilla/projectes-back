@@ -134,7 +134,7 @@ if ! $RESUME; then
   {
     echo "$MARKER on $(date -Is) (shared settings copied from $TEMPLATE_ENV)"
     echo "$MARKER"
-    grep -vE "^\s*(#|\$)|^(URL|DATABASE_NAME|DATABASE_USERNAME|DATABASE_PASSWORD|APP_KEYS|API_TOKEN_SALT|ADMIN_JWT_SECRET|TRANSFER_TOKEN_SALT|JWT_SECRET|ENCRYPTION_KEY|SECRETS_KEY|TICKETS_TENANT|TICKETS_SSO_KEY|DOCS_SSO_KEY|MAIL_INBOX_TOKEN|MAIL_INBOX_TENANT|RESET_PASSWORD_URL|SEED_USER_[A-Z]*)=" "$TEMPLATE_ENV"
+    grep -vE "^\s*(#|\$)|^(URL|DATABASE_NAME|DATABASE_USERNAME|DATABASE_PASSWORD|APP_KEYS|API_TOKEN_SALT|ADMIN_JWT_SECRET|TRANSFER_TOKEN_SALT|JWT_SECRET|ENCRYPTION_KEY|SECRETS_KEY|TICKETS_TENANT|TICKETS_SSO_KEY|DOCS_SSO_KEY|MAIL_INBOX_TOKEN|MAIL_INBOX_TENANT|INVOICE_PARSER_API_TOKEN|RESET_PASSWORD_URL|SEED_USER_[A-Z]*)=" "$TEMPLATE_ENV"
     echo "URL='$URL'"
     echo "DATABASE_NAME='$DB_NAME'"
     # the tenant of the tickets/docs single sign-on, never from the editable entity name (issues/379)
@@ -153,6 +153,8 @@ if ! $RESUME; then
   umask 022
   # its own tickets/docs SSO keys, never the sites' master keys (issues/404)
   ./tenant-sso-keys.sh "$NAME" || info "WARNING: no SSO keys: Tiquets and Documentació won't open. Fix it, then: ./tenant-sso-keys.sh $NAME"
+  # its own invoice-parser token, never a shared one (tenant isolation)
+  ./parser-tokens.sh set "$NAME" || info "WARNING: no invoice-parser token: reading PDFs won't work. Fix it, then: ./parser-tokens.sh set $NAME"
   # its invoice inbox factures+<name>@ (issues/493), once the mail-inbox service is set up
   if [ -f envs/_mail-inbox.env ]; then
     ./mail-inbox-tokens.sh "$NAME" || info "WARNING: no invoice inbox token. Fix it, then: ./mail-inbox-tokens.sh $NAME"

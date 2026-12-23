@@ -184,6 +184,30 @@ does. What remains has to come from one of the tenant's users or listed
 senders, checked before the parser is called (no cost for the rest). Empty
 `Rebutjats` and `Importats` now and then: the mailbox has a quota.
 
+## Tenant isolation, phase 1 (2026-12)
+
+One compromised tenant must not reach the others' data. The backends run with
+`network_mode: host`, so "127.0.0.1 only" does not protect anything from them.
+Phase 1, in this order (each script explains itself when run without arguments):
+
+1. `./parser-tokens.sh set` (webcoop): an invoice-parser token per tenant
+   instead of the shared one. Loaded on the next deploy.
+2. `sudo ./rotate-db-passwords.sh check`, then `sudo ./rotate-db-passwords.sh rotate`:
+   a unique MySQL password per tenant (several shared one). MySQL 8 dual
+   passwords: new and old both work until every tenant runs the new env, so no
+   downtime. It deploys each tenant with its current image (this also loads the
+   parser tokens of step 1), then drops the old passwords. A tenant whose
+   deploy fails keeps both: fix, deploy, `sudo ./rotate-db-passwords.sh finish`.
+3. `./parser-tokens.sh finish`: the parser stops accepting the old shared token.
+4. `./lock-internal-services.sh all` (webcoop): Loki (logs of every tenant) and
+   Mailpit (ladili_test's mail) behind a password. Loki only through a Caddy
+   gate (`loki-gate`) with the users of `/etc/nginx/.htpasswd.loki` and
+   `LOKI_USER`/`LOKI_PASSWORD` of `~/centralized-logging/.env`; queries through
+   an SSH tunnel need that user now. `rollback` undoes it.
+
+`sudo ./security-check.sh` reports repeated `DATABASE_PASSWORD` and
+`INVOICE_PARSER_API_TOKEN` too.
+
 ## Checklist for a new tenant
 
 After `create-tenant.sh`:

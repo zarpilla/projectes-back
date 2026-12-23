@@ -15,7 +15,7 @@ find envs -maxdepth 1 -name '*.env' ! -perm 600 -print
 $FIX && chmod 600 envs/*.env
 
 echo "== tenants sharing a secret (count of repeated values, should be 0)"
-for key in JWT_SECRET ADMIN_JWT_SECRET APP_KEYS ENCRYPTION_KEY TICKETS_SSO_KEY DOCS_SSO_KEY; do
+for key in JWT_SECRET ADMIN_JWT_SECRET APP_KEYS ENCRYPTION_KEY TICKETS_SSO_KEY DOCS_SSO_KEY DATABASE_PASSWORD INVOICE_PARSER_API_TOKEN; do
   printf '%s: ' "$key"
   ls envs/*.env | grep -v '/_shared.env' | xargs grep -h "^$key=" | sort | uniq -d | wc -l
 done
