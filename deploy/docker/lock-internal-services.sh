@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
 # Puts Loki and Mailpit behind a password (tenant isolation, phase 1).
 #
-# The backends run with network_mode: host, so every tenant container reaches
-# whatever listens on 127.0.0.1 (and every Docker bridge IP). "Loopback only" is
-# no protection against a compromised tenant: from inside one it could read the
-# logs of all tenants (Loki has no auth of its own) and the mail of ladili_test
-# (Mailpit), which is a copy of Diligència's real customers.
+# Defence in depth: internal services that hold data of several tenants (logs,
+# test mail) ask for credentials, so being on the same host is not enough.
 #
 #   ./lock-internal-services.sh loki      Loki only answers through a Caddy gate with
 #                                        basic auth; Grafana and Promtail log in
@@ -16,7 +13,7 @@
 # Loki: it shares the network namespace of a new "loki-gate" container (Caddy)
 # and listens on that namespace's 127.0.0.1:3110 only, so nothing but the gate
 # can reach it. The gate takes Loki's old place: 127.0.0.1:3100 on the host and
-# the name "loki" on the logging network, so the host nginx (logs.esstrapis.org),
+# the name "loki" on the logging network, so the host nginx,
 # Promtail and Grafana keep their URLs. It accepts the users of
 # /etc/nginx/.htpasswd.loki (Promtail's) and LOKI_USER/LOKI_PASSWORD of the
 # stack's .env (Grafana's, also the one to use through an SSH tunnel).

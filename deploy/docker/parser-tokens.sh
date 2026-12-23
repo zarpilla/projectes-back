@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Each tenant's own INVOICE_PARSER_API_TOKEN (tenant isolation, phase 1).
 #
-# Every tenant used to share one token for invoice-parser-api, so it could not
-# be revoked for one tenant alone, and it was in every tenant's env.
+# One token per tenant, so it can be revoked for one tenant alone.
 #
 #   ./parser-tokens.sh check            which tenants share a token (fingerprints)
 #   ./parser-tokens.sh set [tenant...]  a new token for each tenant that shares one

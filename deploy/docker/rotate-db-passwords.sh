@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
 # A new, unique MySQL password for each tenant, without downtime (tenant
-# isolation, phase 1).
-#
-# Until 2026-12 several tenants shared one DATABASE_PASSWORD (old PM2 configs)
-# and the MySQL user is the tenant's name, so the env of one tenant opened the
-# databases of the others. create-tenant.sh already makes a unique one.
+# isolation, phase 1). Also for regular rotation. create-tenant.sh makes a
+# unique one for new tenants.
 #
 #   sudo ./rotate-db-passwords.sh check                 report only: shared passwords,
 #                                                       hosts, plugins, extra grants
@@ -56,8 +53,8 @@ set_value() {  # file KEY
   mv "$tmp" "$file"
 }
 
-# --no-defaults: as root, an option file (/root/.my.cnf) with root's password
-# would win over MYSQL_PWD and every tenant login would fail
+# --no-defaults: as root, a client option file with its own password would win
+# over MYSQL_PWD and every tenant login would fail
 can_login() {  # user password [db]
   MYSQL_PWD="$2" mysql --no-defaults -h 127.0.0.1 -u "$1" -N -B ${3:+"$3"} -e 'select 1' >/dev/null 2>&1
 }
