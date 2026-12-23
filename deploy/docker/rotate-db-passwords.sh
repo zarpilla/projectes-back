@@ -56,8 +56,10 @@ set_value() {  # file KEY
   mv "$tmp" "$file"
 }
 
+# --no-defaults: as root, an option file (/root/.my.cnf) with root's password
+# would win over MYSQL_PWD and every tenant login would fail
 can_login() {  # user password [db]
-  MYSQL_PWD="$2" mysql -h 127.0.0.1 -u "$1" -N -B ${3:+"$3"} -e 'select 1' >/dev/null 2>&1
+  MYSQL_PWD="$2" mysql --no-defaults -h 127.0.0.1 -u "$1" -N -B ${3:+"$3"} -e 'select 1' >/dev/null 2>&1
 }
 
 hosts_of() {  # user
