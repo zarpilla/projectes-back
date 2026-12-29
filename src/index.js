@@ -46,6 +46,7 @@ const { clearDanglingMotherLinks } = require('./services/clear-dangling-mother-l
 const { removeUntypedProjectComponentLinks } = require('./services/remove-untyped-project-component-links');
 const { refreshTotalHoursTotals } = require('./services/refresh-total-hours-totals');
 const { addOfficialFestives } = require('./services/add-official-festives');
+const { prepareYear } = require('./services/prepare-year');
 const { fillEmptyRelationOrder } = require('./services/relation-order');
 const { fillEmptyYearVatPct } = require('./services/fill-empty-year-vat-pct');
 const { migratePartnerAmounts } = require('./services/capital-contributions');
@@ -253,6 +254,9 @@ module.exports = {
       ['dropPickupOrderMultidelivery', dropPickupOrderMultidelivery, { runOnce: true }],
       // issues/477: holiday types split into «festius» and «absències» (Vacances, permisos, baixes).
       ['classifyFestiveTypes', classifyFestiveTypes, { runOnce: true }],
+      // 2026-12-29: 2027 in «Anys» with the agreement's hours (1744) and its invoice
+      // series. After addOfficialFestives2027, which may have created the year.
+      ['prepareYear2027', () => prepareYear(2027), { runOnce: true }],
     ];
     for (const [name, handler, options] of fixes) {
       try {

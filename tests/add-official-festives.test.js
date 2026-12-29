@@ -228,7 +228,7 @@ describe('addOfficialFestives: the maximums of the year (issues/310)', () => {
 
     await addOfficialFestives(2027);
 
-    expect(createdOf(YEAR)).toEqual([{ year: 2027, working_hours: 1760, deductible_vat_pct: 100 }]);
+    expect(createdOf(YEAR)).toEqual([{ year: 2027, working_hours: 1744, deductible_vat_pct: 100 }]);
   });
 });
 

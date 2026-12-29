@@ -95,7 +95,7 @@ describe('seedNewDatabase', () => {
   it('creates the current year, its invoice series and the holidays from that year on', async () => {
     await seedNewDatabase();
 
-    expect(rowsOf(YEAR)).toEqual([{ year: 2026, working_hours: 1760, deductible_vat_pct: 100 }]);
+    expect(rowsOf(YEAR)).toEqual([{ year: 2026, working_hours: 1752, deductible_vat_pct: 100 }]);
     expect(rowsOf('api::serie.serie')).toEqual([
       { name: '2026', leadingZeros: 3, emitted_invoice_number: 0 },
     ]);
@@ -118,7 +118,7 @@ describe('seedNewDatabase', () => {
     const festives = rowsOf('api::festive.festive');
     expect(festives).toHaveLength(12);
     expect(festives.every((f) => f.date.startsWith('2027-'))).toBe(true);
-    expect(rowsOf(YEAR)[0].year).toBe(2027);
+    expect(rowsOf(YEAR)[0]).toEqual({ year: 2027, working_hours: 1744, deductible_vat_pct: 100 });
   });
 
   it('seeds no holidays once the listed years are past', async () => {

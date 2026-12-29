@@ -111,7 +111,11 @@ const CATALOGS = {
 };
 
 // The current year gets a row in `years` and an invoice series named after it.
-const YEAR_DEFAULTS = { working_hours: 1760, deductible_vat_pct: 100 };
+// Yearly hours of the «Conveni d'oficines i despatxos de Catalunya» (2025-2027:
+// DOGC 9665, 14/5/2026; «a partir de l'any 2027: 1744 hores anuals»). For a new
+// year: add its hours here and register prepareYear(<year>) in bootstrap.
+const AGREEMENT_HOURS = { 2022: 1764, 2023: 1760, 2024: 1760, 2025: 1760, 2026: 1752, 2027: 1744 };
+const YEAR_DEFAULTS = { working_hours: AGREEMENT_HOURS[2027], deductible_vat_pct: 100 };
 const SERIE_DEFAULTS = { leadingZeros: 3, emitted_invoice_number: 0 };
 
 // Global holidays: [date, festive type name]. Only those of the current year
@@ -222,4 +226,4 @@ const HOME_MENU = [
 // App permissions of the first user (SEED_USER_EMAIL / SEED_USER_PASSWORD).
 const FIRST_USER_PERMISSIONS = ['projects', 'hours', 'admin'];
 
-module.exports = { CATALOGS, YEAR_DEFAULTS, SERIE_DEFAULTS, FESTIVES, ME, HOME_MENU, FIRST_USER_PERMISSIONS };
+module.exports = { CATALOGS, AGREEMENT_HOURS, YEAR_DEFAULTS, SERIE_DEFAULTS, FESTIVES, ME, HOME_MENU, FIRST_USER_PERMISSIONS };

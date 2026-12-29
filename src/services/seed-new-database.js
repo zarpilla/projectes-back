@@ -78,7 +78,8 @@ async function seedNewDatabase() {
     }
 
     const year = new Date().getFullYear();
-    await strapi.documents(YEAR_UID).create({ data: { year, ...seed.YEAR_DEFAULTS } });
+    const working_hours = seed.AGREEMENT_HOURS[year] || seed.YEAR_DEFAULTS.working_hours;
+    await strapi.documents(YEAR_UID).create({ data: { year, ...seed.YEAR_DEFAULTS, working_hours } });
     await strapi
       .documents('api::serie.serie')
       .create({ data: { name: String(year), ...seed.SERIE_DEFAULTS } });
